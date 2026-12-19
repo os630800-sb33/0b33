@@ -576,6 +576,20 @@ pub fn get_merchant_max_subs(env: &Env, merchant: Address) -> u32 {
     env.storage().instance().get(&key).unwrap_or(u32::MAX)
 }
 
+/// Returns whether the global KYC requirement flag is enabled.
+///
+/// Reads the stored `kyc_required` flag and defaults to `false` when unset, so
+/// front-ends can conditionally show the KYC onboarding flow.
+///
+/// Unauthenticated and unguarded by the emergency stop, like every other view
+/// in this module — the flag is public configuration and exposes no secret.
+pub fn is_kyc_required(env: &Env) -> bool {
+    env.storage()
+        .instance()
+        .get(&DataKey::KycRequired)
+        .unwrap_or(false)
+}
+
 /// Result of a paginated query for subscriptions by subscriber.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

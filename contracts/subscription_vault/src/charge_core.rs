@@ -707,6 +707,10 @@ pub fn charge_one(
                     crate::admin::get_treasury(env),
                 )
             };
+            // Per-merchant fee override takes precedence over the global
+            // protocol fee (and any cached admin config value).
+            let fee_bps = crate::merchant::get_merchant_fee_override_bps(env, &sub.merchant)
+                .unwrap_or(fee_bps);
             // Determine the protocol fee and merchant credit.
             //
             // Rounding rule: percentage fee is computed with integer division

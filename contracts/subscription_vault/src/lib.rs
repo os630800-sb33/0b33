@@ -4006,6 +4006,32 @@ impl SubscriptionVault {
         admin::get_protocol_fee_bps(&env)
     }
 
+    /// Set a per-merchant protocol fee override (in basis points). Admin only.
+    pub fn set_merchant_fee_override(
+        env: Env,
+        admin: Address,
+        merchant: Address,
+        fee_bps: u32,
+    ) -> Result<(), Error> {
+        admin::require_admin_auth(&env, &admin)?;
+        merchant::set_merchant_fee_override(&env, merchant, fee_bps)
+    }
+
+    /// Clear a per-merchant protocol fee override. Admin only.
+    pub fn clear_merchant_fee_override(
+        env: Env,
+        admin: Address,
+        merchant: Address,
+    ) -> Result<(), Error> {
+        admin::require_admin_auth(&env, &admin)?;
+        merchant::clear_merchant_fee_override(&env, merchant)
+    }
+
+    /// Returns whether KYC is required for onboarding.
+    pub fn is_kyc_required(env: Env) -> bool {
+        queries::is_kyc_required(&env)
+    }
+
     // ── Governance (Quorum-based proposals) ──────────────────────────────────
 
     /// Submit a governance proposal for a privileged action.

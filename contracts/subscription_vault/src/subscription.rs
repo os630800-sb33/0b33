@@ -3860,6 +3860,7 @@ pub fn do_migrate_subscription_to_plan(
 ) -> Result<(), Error> {
     subscriber.require_auth();
     crate::blocklist::require_not_blocklisted(env, &subscriber)?;
+    let _ = &env;
 
     let mut sub = get_subscription(env, subscription_id)?;
     if sub.subscriber != subscriber {
