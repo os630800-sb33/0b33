@@ -1058,6 +1058,48 @@ pub fn set_merchant_balance(env: &Env, merchant: &Address, token: &Address, bala
     env.storage().instance().set(&key, balance);
 }
 
+/// Returns the configured balance ceiling for `(merchant, token)`, if any.
+///
+/// A ceiling of `0` (or an absent entry) means no ceiling is enforced.
+pub fn get_merchant_balance_ceiling(
+    env: &Env,
+    merchant: &Address,
+    token: &Address,
+) -> Option<i128> {
+    let key = DataKey::MerchantBalanceCeiling(merchant.clone(), token.clone());
+    env.storage().instance().get(&key)
+}
+
+/// Set (or clear, with `None`) the balance ceiling for `(merchant, token)`.
+/// Admin-only.
+///
+/// Lowering the ceiling below a merchant's existing balance is permitted: the
+/// existing balance is preserved and future charges stop accumulating once the
+/// balance is at or above the ceiling.
+pub fn set_merchant_balance_ceiling(
+    env: &Env,
+    admin: Address,
+    merchant: Address,
+    token: Address,
+    ceiling: Option<i128>,
+) -> Result<(), Error> {
+    crate::admin::require_admin_auth(env, &admin)?;
+
+    if let Some(c) = ceiling {
+        if c < 0 {
+            return Err(Error::InvalidAmount);
+        }
+    }
+
+    let key = DataKey::MerchantBalanceCeiling(merchant.clone(), token.clone());
+    match ceiling {
+        Some(c) => env.storage().instance().set(&key, &c),
+        None => env.storage().instance().remove(&key),
+    }
+
+    Ok(())
+}
+
 /// Credit merchant balance (used when subscription charges process).
 #[allow(dead_code)]
 pub fn credit_merchant_balance(
@@ -1083,6 +1125,17 @@ pub fn credit_merchant_balance_for_token(
 
     // ── EFFECTS: balance update
     let current = get_merchant_balance_by_token(env, merchant, token_addr);
+
+    // Enforce the merchant balance ceiling. If the ceiling has been lowered
+    // below the merchant's existing balance, further accumulation is blocked
+    // (no-op) while the existing balance is left intact. A zero ceiling means
+    // "no ceiling configured".
+    if let Some(ceiling) = get_merchant_balance_ceiling(env, merchant, token_addr) {
+        if ceiling > 0 && current >= ceiling {
+            return Ok(());
+        }
+    }
+
     let new_balance = safe_add_merchant_balance(current, amount)?;
     set_merchant_balance(env, merchant, token_addr, &new_balance);
 

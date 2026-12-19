@@ -27,6 +27,26 @@ pub struct BlocklistRemovedEvent {
     pub contract_id: Address,
 }
 
+#[contracttype]
+#[derive(Clone)]
+pub struct MerchantBlockedEvent {
+    pub merchant: Address,
+    pub admin: Address,
+    /// Event schema version for backwards-compatible indexer decoding.
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct MerchantUnblockedEvent {
+    pub merchant: Address,
+    pub admin: Address,
+    /// Event schema version for backwards-compatible indexer decoding.
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
 pub fn is_blocklisted(env: &Env, addr: &Address) -> bool {
     env.storage()
         .persistent()
@@ -71,8 +91,18 @@ pub fn do_add_to_blocklist(
     env.events().publish(
         (Symbol::new(env, "blocklist_added"), subscriber.clone()),
         BlocklistAddedEvent {
-            subscriber,
+            subscriber: subscriber.clone(),
             reason: reason_str,
+            schema_version: crate::types::BASE_EVENT_SCHEMA_VERSION,
+            contract_id: env.current_contract_address(),
+        },
+    );
+
+    env.events().publish(
+        (Symbol::new(env, "merchant_blocked"), subscriber.clone()),
+        MerchantBlockedEvent {
+            merchant: subscriber,
+            admin: authorizer,
             schema_version: crate::types::BASE_EVENT_SCHEMA_VERSION,
             contract_id: env.current_contract_address(),
         },
@@ -148,7 +178,17 @@ pub fn do_remove_from_blocklist(
     env.events().publish(
         (Symbol::new(env, "blocklist_removed"), subscriber.clone()),
         BlocklistRemovedEvent {
-            subscriber,
+            subscriber: subscriber.clone(),
+            schema_version: crate::types::BASE_EVENT_SCHEMA_VERSION,
+            contract_id: env.current_contract_address(),
+        },
+    );
+
+    env.events().publish(
+        (Symbol::new(env, "merchant_unblocked"), subscriber.clone()),
+        MerchantUnblockedEvent {
+            merchant: subscriber,
+            admin,
             schema_version: crate::types::BASE_EVENT_SCHEMA_VERSION,
             contract_id: env.current_contract_address(),
         },

@@ -46,6 +46,8 @@ pub const SUBSCRIBER_WITHDRAWAL_EVENT_SCHEMA_VERSION: u32 = 5;
 pub const DISPUTE_OPENED_EVENT_SCHEMA_VERSION: u32 = 7;
 pub const DISPUTE_RESPONDED_EVENT_SCHEMA_VERSION: u32 = 7;
 pub const DISPUTE_RESOLVED_EVENT_SCHEMA_VERSION: u32 = 7;
+/// Schema version for [`MerchantBlockedEvent`] and [`MerchantUnblockedEvent`].
+pub const MERCHANT_BLOCKLIST_EVENT_SCHEMA_VERSION: u32 = 4;
 
 /// Maximum number of metadata keys per subscription.
 pub const MAX_METADATA_KEYS: u32 = 10;
@@ -3641,6 +3643,28 @@ pub struct MerchantApprovedEvent {
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct MerchantRevokedEvent {
+    pub merchant: Address,
+    pub admin: Address,
+    pub timestamp: u64,
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
+/// Event emitted when the admin adds a merchant to the blocklist (#760).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct MerchantBlockedEvent {
+    pub merchant: Address,
+    pub admin: Address,
+    pub timestamp: u64,
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
+/// Event emitted when the admin removes a merchant from the blocklist (#760).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct MerchantUnblockedEvent {
     pub merchant: Address,
     pub admin: Address,
     pub timestamp: u64,

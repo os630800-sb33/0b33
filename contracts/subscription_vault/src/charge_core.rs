@@ -338,16 +338,30 @@ pub fn charge_one(
 
     crate::blocklist::require_not_blocklisted(env, &sub.subscriber)
         .map_err(|e| charge_fail(env, subscription_id, e, 0, now))?;
-    crate::blocklist::require_not_blocklisted(env, &sub.merchant)
-        .map_err(|e| charge_fail(env, subscription_id, e, 0, now))?;
+    if crate::blocklist::is_blocklisted(env, &sub.merchant) {
+        return Err(charge_fail(
+            env,
+            subscription_id,
+            Error::MerchantBlocked,
+            0,
+            now,
+        ));
+    }
 
     if let Some(split_payees) = crate::subscription::get_split_payees(env, subscription_id) {
         for entry in split_payees.entries.iter() {
             let (payee, _) = entry;
             crate::merchant::require_active_merchant_kyc(env, &payee)
                 .map_err(|e| charge_fail(env, subscription_id, e, 0, now))?;
-            crate::blocklist::require_not_blocklisted(env, &payee)
-                .map_err(|e| charge_fail(env, subscription_id, e, 0, now))?;
+            if crate::blocklist::is_blocklisted(env, &payee) {
+                return Err(charge_fail(
+                    env,
+                    subscription_id,
+                    Error::MerchantBlocked,
+                    0,
+                    now,
+                ));
+            }
             if crate::merchant::get_merchant_paused(env, payee.clone()) {
                 return Err(charge_fail(
                     env,

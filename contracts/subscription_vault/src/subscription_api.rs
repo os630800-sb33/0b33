@@ -79,7 +79,7 @@
 //! ## Charging
 //! | Entrypoint | Delegate |
 //! |---|---|
-//! | `charge_subscription` | [`crate::charge_core::charge_one`] |
+//! | `charge_subscription` | [`crate::charge_core::charge_one`] (rejects with `Error::MerchantBlocked` if the merchant is blocklisted) |
 //! | `charge_usage` | [`crate::charge_core::charge_usage_one`] |
 //! | `charge_usage_with_reference` | [`crate::charge_core::charge_usage_one`] |
 //! | `charge_one_off` | [`crate::subscription::do_charge_one_off`] |
