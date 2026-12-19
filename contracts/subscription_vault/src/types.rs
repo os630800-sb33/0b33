@@ -175,6 +175,22 @@ pub const MERCHANT_BALANCE_CEILING: i128 = i128::MAX / 4;
 /// every guardian's influence bounded relative to the rest of the guardian set.
 pub const MAX_GUARDIAN_WEIGHT: u32 = 10_000;
 
+/// Minimum number of guardians that must remain in the guardian set (#787).
+///
+/// Removing guardians is rejected when it would leave fewer than this many
+/// guardians, so the quorum can never become permanently unreachable and the
+/// contract cannot be left ungovernable.
+pub const MIN_GUARDIANS: u32 = 3;
+
+/// Hard floor for the governance-settable minimum timelock delay (#786).
+///
+/// The timelock delay can be adjusted via governance, but never below this
+/// floor, so a proposal cannot be executed with effectively no delay.
+pub const MIN_TIMELOCK_DELAY_FLOOR: u64 = 60; // 1 minute
+
+/// Default minimum timelock delay used when no governance override is stored.
+pub const DEFAULT_MIN_TIMELOCK_DELAY: u64 = 24 * 60 * 60; // 24 hours
+
 /// Oracle price sanity band: minimum allowed price in basis points relative to reference.
 /// A price below this threshold is considered invalid.
 pub const ORACLE_PRICE_MIN_BPS: u32 = 100; // 1% of reference
@@ -457,6 +473,9 @@ pub enum DataKey {
     /// Accumulated paused seconds for the current billing period.
     /// Persistent-tier key, appended to preserve existing discriminants.
     PausedDuration(u32),
+    /// Governance-settable minimum timelock delay in seconds (#786).
+    /// Appended to preserve existing discriminants.
+    MinTimelockDelay,
 }
 
 impl DataKey {
@@ -556,6 +575,7 @@ impl DataKey {
             DataKey::KycRequired => 90,
             DataKey::PauseStart(_) => 91,
             DataKey::PausedDuration(_) => 92,
+            DataKey::MinTimelockDelay => 93,
         }
     }
 
@@ -656,6 +676,7 @@ pub const KNOWN_INSTANCE_KEY_DISCRIMINANTS: &[u32] = &[
     84, // DisputeWindowSecs
     86, // MerchantCreditLimits(Address)
     90, // KycRequired
+    93, // MinTimelockDelay
 ];
 
 /// Returns `true` if `discriminant` is a recognised instance-storage key.
@@ -1002,6 +1023,16 @@ pub const MIN_DISPUTE_WINDOW_SECS: u64 = 24 * 60 * 60; // 24 hours
 /// for an unreasonable length of time, effectively freezing them forever if
 /// set to a pathological value such as `u64::MAX`.
 pub const MAX_DISPUTE_WINDOW_SECS: u64 = 90 * 24 * 60 * 60; // 90 days
+
+/// Error returned when a guardian removal would drop the guardian set below
+/// [`MIN_GUARDIANS`] (#787).
+#[contracterror]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum MinGuardiansError {
+    /// Removing the guardian would leave fewer than `MIN_GUARDIANS` guardians.
+    MinGuardiansNotMet = 1,
+}
 
 /// Hold window (in seconds) applied to a cancellation refund before the
 /// subscriber can claim it.

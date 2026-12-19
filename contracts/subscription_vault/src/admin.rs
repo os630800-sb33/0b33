@@ -330,6 +330,32 @@ pub fn is_multisig_enabled(env: &Env) -> bool {
     !crate::governance::list_guardians(env).is_empty()
 }
 
+/// Minimum number of guardians that must remain configured at all times.
+///
+/// Removing guardians must never be able to reduce the set below this floor,
+/// otherwise the quorum required for governance proposals becomes permanently
+/// unreachable and the contract is left ungovernable (issue #787).
+pub const MIN_GUARDIANS: u32 = 3;
+
+/// Guard used by guardian-removal entrypoints to enforce [`MIN_GUARDIANS`].
+///
+/// Returns [`Error::InvalidInput`] when removing a guardian would leave the
+/// guardian set below the minimum, so the contract always retains enough
+/// guardians to reach quorum.
+pub fn ensure_min_guardians_after_removal(env: &Env) -> Result<(), Error> {
+    let current = crate::governance::list_guardians(env).len();
+    if current <= MIN_GUARDIANS {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
+/// Admin-side helper that reads the governance timelock delay from storage,
+/// falling back to the governance module's default only when unset.
+pub fn get_governance_timelock_delay(env: &Env) -> u64 {
+    crate::governance::get_timelock_delay(env)
+}
+
 // ── Configuration Functions ───────────────────────────────────────────────────
 
 pub fn do_set_min_topup(env: &Env, admin: Address, min_topup: i128) -> Result<(), Error> {

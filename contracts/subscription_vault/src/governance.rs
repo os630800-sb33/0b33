@@ -14,13 +14,21 @@
 use crate::types::{
     DataKey, Error, Proposal, ProposalCancelledEvent, ProposalExecutedEvent, ProposalKind,
     ProposalSubmittedEvent, ProposalVotedEvent, VoteLockedEvent, EVENT_SCHEMA_VERSION,
-    MAX_GUARDIAN_WEIGHT,
+    MAX_GUARDIAN_WEIGHT, MIN_GUARDIANS, MIN_TIMELOCK_DELAY_FLOOR,
 };
 use soroban_sdk::{Address, Env, Map, String, Symbol, Vec};
 
-/// Minimum timelock delay in seconds (2 days).
-/// Prevents immediate execution in the same ledger and ensures a minimum review window.
-const MIN_TIMELOCK_DELAY: u64 = 2 * 24 * 60 * 60; // 172800 seconds
+/// Default minimum timelock delay in seconds (2 days).
+/// Used when no governance-set value has been stored.
+const DEFAULT_MIN_TIMELOCK_DELAY: u64 = 2 * 24 * 60 * 60; // 172800 seconds
+
+/// Read the effective minimum timelock delay, falling back to the default.
+pub fn get_min_timelock_delay(env: &Env) -> u64 {
+    env.storage()
+        .instance()
+        .get::<_, u64>(&DataKey::MinTimelockDelay)
+        .unwrap_or(DEFAULT_MIN_TIMELOCK_DELAY)
+}
 
 /// Floor applied to `quorum_bps` when a proposal is executed.
 ///
@@ -122,6 +130,12 @@ pub fn add_guardian(env: &Env, guardian: Address, weight: u32) -> Result<(), Err
 /// which only counts votes from guardians still in the current set.
 pub fn remove_guardian(env: &Env, guardian: &Address) -> Result<(), Error> {
     let mut guardians = read_guardians(env);
+    if guardians.contains_key(guardian.clone()) {
+        let remaining = guardians.len();
+        if remaining <= MIN_GUARDIANS {
+            return Err(Error::MinGuardiansNotMet);
+        }
+    }
     guardians.remove(guardian.clone());
     write_guardians(env, &guardians);
     
@@ -182,6 +196,16 @@ fn validate_set_dispute_window_proposal(window_secs: u32) -> Result<(), Error> {
     Ok(())
 }
 
+/// Validate proposal configuration for `SetMinTimelockDelay` kind.
+///
+/// Ensures `target3` (delay_secs) is at least `MIN_TIMELOCK_DELAY_FLOOR`.
+fn validate_set_min_timelock_delay_proposal(delay_secs: u32) -> Result<(), Error> {
+    if u64::from(delay_secs) < MIN_TIMELOCK_DELAY_FLOOR {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
 /// Validate proposal configuration for `SetOracleConfig` kind.
 ///
 /// Oracle address changes are governance-gated. The oracle address (target)
@@ -214,6 +238,9 @@ fn validate_proposal_config(
         }
         ProposalKind::SetOracleConfig => {
             validate_set_oracle_config_proposal(env, target)?;
+        }
+        ProposalKind::SetMinTimelockDelay => {
+            validate_set_min_timelock_delay_proposal(target3)?;
         }
         // Other proposal kinds have no pre-validation requirements
         ProposalKind::RotateAdmin
@@ -258,7 +285,8 @@ pub fn do_submit_proposal(
     validate_proposal_config(env, kind, &target, &target2, target3)?;
 
     let now = env.ledger().timestamp();
-    let min_eta = now.checked_add(MIN_TIMELOCK_DELAY).ok_or(Error::Overflow)?;
+    let min_delay = get_min_timelock_delay(env);
+    let min_eta = now.checked_add(min_delay).ok_or(Error::Overflow)?;
     if eta < min_eta {
         return Err(Error::InvalidInput);
     }
@@ -408,7 +436,8 @@ pub fn do_execute_proposal(env: &Env, proposal_id: u64) -> Result<(), Error> {
     let now = env.ledger().timestamp();
     
     // ── Check minimum timelock delay from proposal creation ────────────────
-    let min_execution_time = proposal.submitted_at.checked_add(MIN_TIMELOCK_DELAY)
+    let min_delay = get_min_timelock_delay(env);
+    let min_execution_time = proposal.submitted_at.checked_add(min_delay)
         .ok_or(Error::Overflow)?;
     if now < min_execution_time {
         return Err(Error::InvalidInput);
@@ -517,6 +546,16 @@ pub fn do_execute_proposal(env: &Env, proposal_id: u64) -> Result<(), Error> {
             // target3 carries the new TTL in seconds.
             // Governance proposals intentionally bypass the admin cooldown.
             crate::idempotency::apply_ttl_secs(env, &proposal.proposer, u64::from(proposal.target3))?;
+        }
+        ProposalKind::SetMinTimelockDelay => {
+            // target3 carries the new minimum timelock delay in seconds.
+            let new_delay = u64::from(proposal.target3);
+            if new_delay < MIN_TIMELOCK_DELAY_FLOOR {
+                return Err(Error::InvalidInput);
+            }
+            env.storage()
+                .instance()
+                .set(&DataKey::MinTimelockDelay, &new_delay);
         }
     }
 

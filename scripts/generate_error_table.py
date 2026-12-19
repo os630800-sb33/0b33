@@ -224,13 +224,23 @@ class Variant(NamedTuple):
 # Step 1 – Parse types.rs
 # ---------------------------------------------------------------------------
 
-# Matches variants like:
-#   /// Some doc comment
+# Matches the name/code pair of a variant definition, e.g.:
 #   SomeVariant = 1234,
+#   SomeVariant { field: u32 } = 1234,
+#   SomeVariant(u32) = 1234,
+# The surrounding variant text may span multiple lines; this allowlist regex is
+# applied to the accumulated variant block rather than a single line.
 _VARIANT_RE = re.compile(
-    r"///\s*(?P<doc>[^\n]+)\n\s+(?P<name>[A-Z][A-Za-z0-9]+)\s*=\s*(?P<code>\d+)",
-    re.MULTILINE,
+    r"(?P<name>[A-Z][A-Za-z0-9]+)\s*(?:[({][^)}]*[)}])?\s*=\s*(?P<code>\d+)",
+    re.DOTALL,
 )
+
+# Matches a single doc-comment line (leading `///`).
+_DOC_LINE_RE = re.compile(r"^\s*///\s?(?P<doc>.*)$")
+
+# Matches an attribute line (e.g. `#[deprecated]`, `#[cfg(...)]`).
+_ATTR_LINE_RE = re.compile(r"^\s*#\[")
+=======
 
 # Category ranges
 _CATEGORY_RANGES = [
@@ -274,15 +284,94 @@ def parse_variants(types_rs: Path) -> list[Variant]:
     body = enum_match.group(1)
 
     variants: list[Variant] = []
-    for m in _VARIANT_RE.finditer(body):
+    for block in _split_variant_blocks(body):
+        m = _VARIANT_RE.search(block)
+        if not m:
+            continue
         name = m.group("name")
         code = int(m.group("code"))
-        doc = m.group("doc").strip()
+        doc = _extract_doc(block)
         cat = _category(code)
         _, _, deprecated = REMEDIATION.get(name, ("", "", False))
         variants.append(Variant(name=name, code=code, category=cat, doc=doc, deprecated=deprecated))
 
     return sorted(variants, key=lambda v: v.code)
+
+
+def _extract_doc(block: str) -> str:
+    """Join all `///` doc-comment lines in a variant block into one string."""
+    parts: list[str] = []
+    for line in block.splitlines():
+        m = _DOC_LINE_RE.match(line)
+        if m:
+            parts.append(m.group("doc").strip())
+    return " ".join(p for p in parts if p)
+
+
+def _split_variant_blocks(body: str) -> list[str]:
+    """Split an enum body into per-variant blocks.
+
+    A variant block starts at its first doc comment / attribute / identifier
+    line and ends once the variant definition is complete: the trailing comma
+    after the code (or after a closing brace/paren) has been seen, or the next
+    variant begins.  This lets variants span multiple lines, e.g.::
+
+        /// Doc line one
+        /// Doc line two
+        SomeVariant {
+            field: u32,
+        } = 1234,
+    """
+    blocks: list[str] = []
+    current: list[str] = []
+    depth = 0  # nesting depth of `{`/`(`/`[` within the current variant
+    seen_code = False
+
+    def _flush() -> None:
+        nonlocal current, depth, seen_code
+        if current:
+            blocks.append("\n".join(current))
+        current = []
+        depth = 0
+        seen_code = False
+
+    for line in body.splitlines():
+        stripped = line.strip()
+
+        # Skip blank lines and pure comment lines that are not doc comments.
+        if not stripped:
+            if current:
+                current.append(line)
+            continue
+
+        is_doc = bool(_DOC_LINE_RE.match(line))
+        is_attr = bool(_ATTR_LINE_RE.match(line))
+
+        # A new doc comment or attribute after a completed variant starts a
+        # fresh block.
+        if (is_doc or is_attr) and seen_code and depth == 0:
+            _flush()
+
+        current.append(line)
+
+        # Track nesting depth, ignoring braces inside doc comments.
+        if not is_doc:
+            depth += stripped.count("{") + stripped.count("(") + stripped.count("[")
+            depth -= stripped.count("}") + stripped.count(")") + stripped.count("]")
+            if depth < 0:
+                depth = 0
+
+        # Detect the numeric code assignment for this variant.
+        if not seen_code and _VARIANT_RE.search(line):
+            seen_code = True
+
+        # A variant is complete once its code is seen, nesting is balanced, and
+        # the line ends with a trailing comma (or the block is closed).
+        if seen_code and depth == 0 and stripped.endswith(","):
+            _flush()
+
+    _flush()
+    return blocks
 
 
 # ---------------------------------------------------------------------------

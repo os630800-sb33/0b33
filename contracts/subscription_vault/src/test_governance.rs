@@ -1723,3 +1723,170 @@ mod cancel_proposal_authorisation {
         );
     }
 }
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Governance-settable MIN_TIMELOCK_DELAY — issue #786
+// ══════════════════════════════════════════════════════════════════════════════
+
+mod min_timelock_delay_governance {
+    use crate::types::Error;
+    use crate::{ProposalKind, SubscriptionVault, SubscriptionVaultClient};
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _},
+        Address, Env,
+    };
+
+    fn setup<'a>(env: &'a Env) -> (SubscriptionVaultClient<'a>, Address) {
+        let admin = Address::generate(env);
+        let token_admin = Address::generate(env);
+        let token = env
+            .register_stellar_asset_contract_v2(token_admin)
+            .address();
+        let contract_id = env.register(SubscriptionVault, ());
+        let client = SubscriptionVaultClient::new(env, &contract_id);
+        client.init(&token, &6, &admin, &10_000_000, &86400);
+        client.add_guardian(&admin, &admin, &100u32);
+        (client, admin)
+    }
+
+    #[test]
+    fn set_min_timelock_delay_below_floor_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin) = setup(&env);
+
+        let eta = env.ledger().timestamp() + 3 * 24 * 60 * 60;
+        // 0 is below the minimum timelock floor — must be rejected at submission.
+        let result = client.try_submit_proposal(
+            &ProposalKind::SetMinTimelockDelay,
+            &admin,
+            &None::<Address>,
+            &0u32,
+            &6_700u32,
+            &eta,
+        );
+        assert_eq!(result, Err(Ok(Error::InvalidInput)));
+
+        // 1 second is also below the floor.
+        let result = client.try_submit_proposal(
+            &ProposalKind::SetMinTimelockDelay,
+            &admin,
+            &None::<Address>,
+            &1u32,
+            &6_700u32,
+            &eta,
+        );
+        assert_eq!(result, Err(Ok(Error::InvalidInput)));
+    }
+
+    #[test]
+    fn set_min_timelock_delay_executes_and_enforced_on_submit() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin) = setup(&env);
+
+        let new_delay = 2 * 24 * 60 * 60u32; // 2 days
+        let eta = env.ledger().timestamp() + 3 * 24 * 60 * 60;
+        let proposal_id = client.submit_proposal(
+            &ProposalKind::SetMinTimelockDelay,
+            &admin,
+            &None::<Address>,
+            &new_delay,
+            &6_700u32,
+            &eta,
+        );
+        client.vote_proposal(&proposal_id, &true, &0u64);
+
+        env.ledger().set_timestamp(eta);
+        client.execute_proposal(&proposal_id);
+
+        // Subsequent proposals with an ETA below the new delay must be rejected.
+        let now = env.ledger().timestamp();
+        let too_soon_eta = now + (new_delay as u64) - 1;
+        let result = client.try_submit_proposal(
+            &ProposalKind::EmergencyStop,
+            &admin,
+            &None::<Address>,
+            &1u32,
+            &6_700u32,
+            &too_soon_eta,
+        );
+        assert_eq!(result, Err(Ok(Error::InvalidInput)));
+
+        // An ETA at exactly the new delay must be accepted.
+        let ok_eta = now + (new_delay as u64);
+        let result = client.try_submit_proposal(
+            &ProposalKind::EmergencyStop,
+            &admin,
+            &None::<Address>,
+            &1u32,
+            &6_700u32,
+            &ok_eta,
+        );
+        assert!(result.is_ok());
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Minimum guardian count — issue #787
+// ══════════════════════════════════════════════════════════════════════════════
+
+mod min_guardian_count {
+    use crate::types::Error;
+    use crate::{SubscriptionVault, SubscriptionVaultClient};
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+
+    fn setup<'a>(env: &'a Env) -> (SubscriptionVaultClient<'a>, Address) {
+        let admin = Address::generate(env);
+        let token_admin = Address::generate(env);
+        let token = env
+            .register_stellar_asset_contract_v2(token_admin)
+            .address();
+        let contract_id = env.register(SubscriptionVault, ());
+        let client = SubscriptionVaultClient::new(env, &contract_id);
+        client.init(&token, &6, &admin, &10_000_000, &86400);
+        (client, admin)
+    }
+
+    #[test]
+    fn removing_guardian_below_minimum_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin) = setup(&env);
+
+        let g1 = Address::generate(&env);
+        let g2 = Address::generate(&env);
+        let g3 = Address::generate(&env);
+        client.add_guardian(&admin, &g1, &100u32);
+        client.add_guardian(&admin, &g2, &100u32);
+        client.add_guardian(&admin, &g3, &100u32);
+
+        // Removing one leaves 2 guardians, below MIN_GUARDIANS (3) — must fail.
+        let result = client.try_remove_guardian(&admin, &g3);
+        assert_eq!(result, Err(Ok(Error::InvalidInput)));
+    }
+
+    #[test]
+    fn removing_guardian_at_minimum_succeeds() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin) = setup(&env);
+
+        let g1 = Address::generate(&env);
+        let g2 = Address::generate(&env);
+        let g3 = Address::generate(&env);
+        let g4 = Address::generate(&env);
+        client.add_guardian(&admin, &g1, &100u32);
+        client.add_guardian(&admin, &g2, &100u32);
+        client.add_guardian(&admin, &g3, &100u32);
+        client.add_guardian(&admin, &g4, &100u32);
+
+        // Removing one leaves 3 guardians (== MIN_GUARDIANS) — must succeed.
+        let result = client.try_remove_guardian(&admin, &g4);
+        assert!(result.is_ok());
+
+        // Removing another would leave 2 — must now be rejected.
+        let result = client.try_remove_guardian(&admin, &g3);
+        assert_eq!(result, Err(Ok(Error::InvalidInput)));
+    }
+}
