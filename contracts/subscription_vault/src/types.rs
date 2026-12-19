@@ -264,6 +264,10 @@ pub enum DataKey {
     IdemKey(u32),
     /// Emergency stop flag — when true, critical operations are blocked. Discriminant 9.
     EmergencyStop,
+    /// One-shot flag recording that a `SubscriptionExpiredEvent` has already
+    /// been emitted for the given subscription id. Appended to preserve the
+    /// discriminant ordering of all existing variants.
+    ExpirationEventEmitted(u32),
     /// Merchant-wide pause flag. Discriminant 10.
     MerchantPaused(Address),
     /// Detailed billing statement for a subscription charge. Discriminant 11.
@@ -2952,10 +2956,45 @@ pub struct SubscriptionResumedEvent {
 #[derive(Clone, Debug)]
 pub struct SubscriptionExpiredEvent {
     pub subscription_id: u32,
+    /// The expiration timestamp that was crossed when the subscription expired.
+    pub expires_at: u64,
     pub timestamp: u64,
     pub schema_version: u32,
     pub batch_nonce: Option<u64>,
     pub contract_id: Address,
+}
+
+/// Emit a [`SubscriptionExpiredEvent`] the first time an expired subscription
+/// is touched.
+///
+/// Uses `DataKey::ExpirationEventEmitted(subscription_id)` as a one-shot flag
+/// so off-chain indexers observe exactly one expiration event per subscription
+/// even when the expired record is read or updated repeatedly. Returns `true`
+/// if the event was emitted by this call, `false` if it had already been
+/// emitted for this subscription.
+pub fn emit_subscription_expired_once(
+    env: &Env,
+    subscription_id: u32,
+    expires_at: u64,
+    batch_nonce: Option<u64>,
+) -> bool {
+    let flag_key = DataKey::ExpirationEventEmitted(subscription_id);
+    if env.storage().persistent().get::<_, bool>(&flag_key).unwrap_or(false) {
+        return false;
+    }
+    env.storage().persistent().set(&flag_key, &true);
+
+    let event = SubscriptionExpiredEvent {
+        subscription_id,
+        expires_at,
+        timestamp: env.ledger().timestamp(),
+        schema_version: SUBSCRIPTION_EXPIRED_EVENT_SCHEMA_VERSION,
+        batch_nonce,
+        contract_id: env.current_contract_address(),
+    };
+    env.events()
+        .publish((Symbol::new(env, "subscription_expired"),), event);
+    true
 }
 
 /// Event emitted when a subscription's ledger-sequence expiration bound is

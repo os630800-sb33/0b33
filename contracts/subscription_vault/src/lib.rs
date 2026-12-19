@@ -92,7 +92,8 @@ pub use types::{
     DisputeRespondedEvent, DisputeStatus, DisputeWindowUpdatedEvent, Error, Proposal,
     ProposalCancelledEvent,
     ProposalExecutedEvent, ProposalKind, ProposalSubmittedEvent, ProposalVotedEvent,
-    ProtocolFeeConfiguredEvent, EVENT_SCHEMA_VERSION, CANCELLATION_ESCROW_WINDOW_SECS,
+    ProtocolFeeConfiguredEvent, SubscriptionExpiredEvent, EVENT_SCHEMA_VERSION,
+    CANCELLATION_ESCROW_WINDOW_SECS, SUBSCRIPTION_EXPIRED_EVENT_SCHEMA_VERSION,
 };
 
 // ── Stub modules for features not yet extracted to separate files ─────────────

@@ -1723,8 +1723,256 @@ fn test_charge_one_second_before_expiry_succeeds() {
         "charge at exactly expires_at must be rejected (inclusive boundary)"
     );
 }
-    assert!(
-        res2.is_err(),
-        "charge at exactly expires_at must be rejected (inclusive boundary)"
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Issue #724 — SubscriptionExpired event emitted once on first touch
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Counts `SubscriptionExpired` events emitted for a given subscription id.
+fn count_expired_events(env: &Env, sub_id: u32) -> u32 {
+    let mut count = 0u32;
+    for e in env.events().all().iter() {
+        let topics = e.1;
+        let topic0: soroban_sdk::Symbol =
+            soroban_sdk::Symbol::from_val(env, &topics.get(0).unwrap());
+        if topic0 == soroban_sdk::Symbol::new(env, "subscription_expired") {
+            let payload: crate::SubscriptionExpiredEvent =
+                soroban_sdk::FromVal::from_val(env, &e.2);
+            if payload.subscription_id == sub_id {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Returns the most recent `SubscriptionExpired` payload for a subscription.
+fn last_expired_event(env: &Env, sub_id: u32) -> Option<crate::SubscriptionExpiredEvent> {
+    let mut found = None;
+    for e in env.events().all().iter() {
+        let topics = e.1;
+        let topic0: soroban_sdk::Symbol =
+            soroban_sdk::Symbol::from_val(env, &topics.get(0).unwrap());
+        if topic0 == soroban_sdk::Symbol::new(env, "subscription_expired") {
+            let payload: crate::SubscriptionExpiredEvent =
+                soroban_sdk::FromVal::from_val(env, &e.2);
+            if payload.subscription_id == sub_id {
+                found = Some(payload);
+            }
+        }
+    }
+    found
+}
+
+/// Touching an expired subscription via `charge_subscription` emits exactly one
+/// `SubscriptionExpired` event carrying the subscription id and expiry time.
+#[test]
+fn test_expired_event_emitted_on_charge() {
+    let (env, client, token_client, token_admin, _) = setup_test_env();
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let amount = 1_000_000i128;
+    let expires_at = T0 + 2 * INTERVAL;
+    token_admin.mint(&subscriber, &(amount * 10));
+
+    let sub_id = client.create_subscription_with_token(
+        &subscriber,
+        &merchant,
+        &token_client.address,
+        &amount,
+        &INTERVAL,
+        &false,
+        &None::<i128>,
+        &Some(expires_at),
+        &None::<u32>,
     );
+    client.deposit_funds(&sub_id, &(amount * 5), &None::<soroban_sdk::BytesN<32>>);
+
+    // No event before expiry.
+    assert_eq!(count_expired_events(&env, sub_id), 0);
+
+    // First touch at the inclusive boundary emits the event exactly once.
+    env.ledger().with_mut(|l| l.timestamp = expires_at);
+    let res = client.try_charge_subscription(&sub_id, &None::<soroban_sdk::BytesN<32>>);
+    assert!(res.is_err());
+
+    assert_eq!(
+        count_expired_events(&env, sub_id),
+        1,
+        "first touch of an expired subscription must emit exactly one event"
+    );
+    let payload = last_expired_event(&env, sub_id).expect("event payload must exist");
+    assert_eq!(payload.subscription_id, sub_id);
+    assert_eq!(payload.expires_at, Some(expires_at));
+
+    // Subsequent touches must not re-emit.
+    env.ledger().with_mut(|l| l.timestamp = expires_at + INTERVAL);
+    let _ = client.try_charge_subscription(&sub_id, &None::<soroban_sdk::BytesN<32>>);
+    let _ = client.try_deposit_funds(&sub_id, &amount, &None::<soroban_sdk::BytesN<32>>);
+    assert_eq!(
+        count_expired_events(&env, sub_id),
+        1,
+        "subsequent touches must not re-emit the event"
+    );
+}
+
+/// Touching an expired subscription via `deposit_funds` emits the event once.
+#[test]
+fn test_expired_event_emitted_on_deposit() {
+    let (env, client, token_client, token_admin, _) = setup_test_env();
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let amount = 1_000_000i128;
+    let expires_at = T0 + INTERVAL;
+    token_admin.mint(&subscriber, &(amount * 10));
+
+    let sub_id = client.create_subscription_with_token(
+        &subscriber,
+        &merchant,
+        &token_client.address,
+        &amount,
+        &INTERVAL,
+        &false,
+        &None::<i128>,
+        &Some(expires_at),
+        &None::<u32>,
+    );
+
+    env.ledger().with_mut(|l| l.timestamp = expires_at + 1);
+    let res = client.try_deposit_funds(&sub_id, &amount, &None::<soroban_sdk::BytesN<32>>);
+    assert_eq!(res, Err(Ok(Error::SubscriptionExpired)));
+
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+    let payload = last_expired_event(&env, sub_id).expect("event payload must exist");
+    assert_eq!(payload.subscription_id, sub_id);
+    assert_eq!(payload.expires_at, Some(expires_at));
+
+    // A second deposit attempt must not re-emit.
+    let _ = client.try_deposit_funds(&sub_id, &amount, &None::<soroban_sdk::BytesN<32>>);
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+}
+
+/// Touching an expired subscription via `pause_subscription` emits the event once.
+#[test]
+fn test_expired_event_emitted_on_pause() {
+    let (env, client, token_client, token_admin, _) = setup_test_env();
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let amount = 1_000_000i128;
+    let expires_at = T0 + INTERVAL;
+    token_admin.mint(&subscriber, &(amount * 10));
+
+    let sub_id = client.create_subscription_with_token(
+        &subscriber,
+        &merchant,
+        &token_client.address,
+        &amount,
+        &INTERVAL,
+        &false,
+        &None::<i128>,
+        &Some(expires_at),
+        &None::<u32>,
+    );
+
+    env.ledger().with_mut(|l| l.timestamp = expires_at);
+    let _ = client.try_pause_subscription(&sub_id, &subscriber);
+
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+    let payload = last_expired_event(&env, sub_id).expect("event payload must exist");
+    assert_eq!(payload.subscription_id, sub_id);
+    assert_eq!(payload.expires_at, Some(expires_at));
+
+    // Subsequent pause/resume attempts must not re-emit.
+    let _ = client.try_pause_subscription(&sub_id, &subscriber);
+    let _ = client.try_resume_subscription(&sub_id, &subscriber);
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+}
+
+/// Touching an expired subscription via `resume_subscription` emits the event once.
+#[test]
+fn test_expired_event_emitted_on_resume() {
+    let (env, client, token_client, token_admin, _) = setup_test_env();
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let amount = 1_000_000i128;
+    let expires_at = T0 + INTERVAL;
+    token_admin.mint(&subscriber, &(amount * 10));
+
+    let sub_id = client.create_subscription_with_token(
+        &subscriber,
+        &merchant,
+        &token_client.address,
+        &amount,
+        &INTERVAL,
+        &false,
+        &None::<i128>,
+        &Some(expires_at),
+        &None::<u32>,
+    );
+
+    // Pause while still active, then let it expire.
+    client.pause_subscription(&sub_id, &subscriber);
+    env.ledger().with_mut(|l| l.timestamp = expires_at + 1);
+    let _ = client.try_resume_subscription(&sub_id, &subscriber);
+
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+    let payload = last_expired_event(&env, sub_id).expect("event payload must exist");
+    assert_eq!(payload.subscription_id, sub_id);
+    assert_eq!(payload.expires_at, Some(expires_at));
+
+    // Re-touching must not re-emit.
+    let _ = client.try_resume_subscription(&sub_id, &subscriber);
+    assert_eq!(count_expired_events(&env, sub_id), 1);
+}
+
+/// Ledger-sequence expiration also emits the event exactly once on first touch.
+#[test]
+fn test_expired_event_emitted_on_ledger_bound() {
+    let (env, client, token_client, token_admin, _) = setup_test_env();
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let amount = 1_000_000i128;
+    token_admin.mint(&subscriber, &(amount * 10));
+
+    let current_seq = env.ledger().sequence();
+    let bound_seq = current_seq + 3;
+
+    let sub_id = client.create_subscription_with_token(
+        &subscriber,
+        &merchant,
+        &token_client.address,
+        &amount,
+        &INTERVAL,
+        &false,
+        &None::<i128>,
+        &None::<u64>,
+        &Some(bound_seq),
+    );
+    client.deposit_funds(&sub_id, &(amount * 5), &None::<soroban_sdk::BytesN<32>>);
+
+    assert_eq!(count_expired_events(&env, sub_id), 0);
+
+    env.ledger().with_mut(|l| l.sequence_number = bound_seq);
+    let res = client.try_charge_subscription(&sub_id, &None::<soroban_sdk::BytesN<32>>);
+    assert!(res.is_err());
+
+    assert_eq!(
+        count_expired_events(&env, sub_id),
+        1,
+        "ledger-bound expiration must emit exactly one event"
+    );
+    let payload = last_expired_event(&env, sub_id).expect("event payload must exist");
+    assert_eq!(payload.subscription_id, sub_id);
+    assert_eq!(payload.expires_at, None);
+
+    // Further touches must not re-emit.
+    env.ledger().with_mut(|l| l.sequence_number = bound_seq + 10);
+    let _ = client.try_charge_subscription(&sub_id, &None::<soroban_sdk::BytesN<32>>);
+    let _ = client.try_deposit_funds(&sub_id, &amount, &None::<soroban_sdk::BytesN<32>>);
+    assert_eq!(count_expired_events(&env, sub_id), 1);
 }

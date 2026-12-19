@@ -221,6 +221,70 @@ pub(crate) fn write_subscription(env: &Env, subscription_id: u32, sub: &Subscrip
     extend_subscription_ttl(env, &DataKey::Sub(subscription_id));
 }
 
+/// Returns `true` if the `SubscriptionExpired` event has already been emitted
+/// for `subscription_id`.
+fn has_emitted_expired_event(env: &Env, subscription_id: u32) -> bool {
+    env.storage()
+        .persistent()
+        .get::<_, bool>(&DataKey::ExpiredEventEmitted(subscription_id))
+        .unwrap_or(false)
+}
+
+/// Marks the `SubscriptionExpired` event as emitted for `subscription_id`.
+fn mark_expired_event_emitted(env: &Env, subscription_id: u32) {
+    let key = DataKey::ExpiredEventEmitted(subscription_id);
+    env.storage().persistent().set(&key, &true);
+    extend_subscription_ttl(env, &key);
+}
+
+/// Shared expiration handler for every lifecycle entrypoint.
+///
+/// Transitions `sub` to `Expired` if it is not already in that state, persists
+/// the change, and publishes [`SubscriptionExpiredEvent`] **only the first
+/// time** an expired subscription is touched. Subsequent touches are silent so
+/// off-chain indexers observe exactly one expiration event per subscription.
+///
+/// Returns `true` when the subscription is expired (callers should then return
+/// `Err(Error::SubscriptionExpired)`), `false` otherwise.
+pub(crate) fn emit_subscription_expired_once(
+    env: &Env,
+    subscription_id: u32,
+    sub: &mut Subscription,
+) -> bool {
+    let now = env.ledger().timestamp();
+    if !sub.is_expired(now, env.ledger().sequence()) {
+        return false;
+    }
+
+    let mut changed = false;
+    if sub.status != SubscriptionStatus::Expired {
+        if transition_to(&mut sub.status, SubscriptionStatus::Expired).is_ok() {
+            changed = true;
+        }
+    }
+
+    if !has_emitted_expired_event(env, subscription_id) {
+        if changed {
+            write_subscription(env, subscription_id, sub);
+        }
+        mark_expired_event_emitted(env, subscription_id);
+        env.events().publish(
+            (Symbol::new(env, "subscription_expired"), subscription_id),
+            crate::types::SubscriptionExpiredEvent {
+                subscription_id,
+                timestamp: now,
+                batch_nonce: crate::admin::current_batch_nonce(env),
+                schema_version: crate::types::EVENT_SCHEMA_VERSION,
+                contract_id: env.current_contract_address(),
+            },
+        );
+    } else if changed {
+        write_subscription(env, subscription_id, sub);
+    }
+
+    true
+}
+
 fn write_emergency_withdraw_intent(
     env: &Env,
     subscription_id: u32,
@@ -1410,21 +1474,7 @@ pub fn do_schedule_cancel(
         return Err(Error::InvalidStatusTransition);
     }
     // Expiration guard
-    if sub.is_expired(now, env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: now,
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return Err(Error::SubscriptionExpired);
     }
 
@@ -1596,7 +1646,7 @@ pub fn do_set_auto_renew(
     if sub.status == SubscriptionStatus::Cancelled {
         return Err(Error::InvalidStatusTransition);
     }
-    if sub.is_expired(now, env.ledger().sequence()) {
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return Err(Error::SubscriptionExpired);
     }
 
@@ -1669,7 +1719,7 @@ pub fn do_update_subscription_interval(
         return Err(Error::InvalidStatusTransition);
     }
     if sub.status == SubscriptionStatus::Expired
-        || sub.is_expired(env.ledger().timestamp(), env.ledger().sequence())
+        || emit_subscription_expired_once(env, subscription_id, &mut sub)
     {
         return Err(Error::SubscriptionExpired);
     }
@@ -1706,21 +1756,7 @@ pub fn do_pause_subscription(
     let mut sub = get_subscription(env, subscription_id)?;
 
     // Expiration guard
-    if sub.is_expired(env.ledger().timestamp(), env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: env.ledger().timestamp(),
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return Err(Error::SubscriptionExpired);
     }
 
@@ -1835,21 +1871,7 @@ pub fn do_resume_subscription(
     let mut sub = get_subscription(env, subscription_id)?;
 
     // Expiration guard
-    if sub.is_expired(env.ledger().timestamp(), env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: env.ledger().timestamp(),
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return Err(Error::SubscriptionExpired);
     }
     if authorizer != sub.subscriber && authorizer != sub.merchant {
@@ -2018,26 +2040,13 @@ fn bulk_pause_one(
     subscription_id: u32,
     caller: &Address,
 ) -> crate::types::BulkSubscriptionResult {
-    let sub = match get_subscription(env, subscription_id) {
+    let mut sub = match get_subscription(env, subscription_id) {
         Ok(s) => s,
         Err(e) => return bulk_failed(subscription_id, e),
     };
 
     // Expiration guard
-    if sub.is_expired(env.ledger().timestamp(), env.ledger().sequence()) {
-        // For bulk operations, we emit the event but can't modify sub directly since
-        // we're not returning a mutable reference. The event emission is still important
-        // for indexers to track expiration during bulk operations.
-        env.events().publish(
-            (Symbol::new(env, "subscription_expired"), subscription_id),
-            crate::types::SubscriptionExpiredEvent {
-                subscription_id,
-                timestamp: env.ledger().timestamp(),
-                batch_nonce: crate::admin::current_batch_nonce(env),
-                schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                contract_id: env.current_contract_address(),
-            },
-        );
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return bulk_failed(subscription_id, Error::SubscriptionExpired);
     }
 
@@ -2062,26 +2071,13 @@ fn bulk_cancel_one(
     subscription_id: u32,
     caller: &Address,
 ) -> crate::types::BulkSubscriptionResult {
-    let sub = match get_subscription(env, subscription_id) {
+    let mut sub = match get_subscription(env, subscription_id) {
         Ok(s) => s,
         Err(e) => return bulk_failed(subscription_id, e),
     };
 
     // Expiration guard
-    if sub.is_expired(env.ledger().timestamp(), env.ledger().sequence()) {
-        // For bulk operations, we emit the event but can't modify sub directly since
-        // we're not returning a mutable reference. The event emission is still important
-        // for indexers to track expiration during bulk operations.
-        env.events().publish(
-            (Symbol::new(env, "subscription_expired"), subscription_id),
-            crate::types::SubscriptionExpiredEvent {
-                subscription_id,
-                timestamp: env.ledger().timestamp(),
-                batch_nonce: crate::admin::current_batch_nonce(env),
-                schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                contract_id: env.current_contract_address(),
-            },
-        );
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return bulk_failed(subscription_id, Error::SubscriptionExpired);
     }
 
@@ -4157,21 +4153,7 @@ pub fn do_initiate_transfer(
         return Err(Error::InvalidStatusTransition);
     }
     // Expiration guard
-    if sub.is_expired(env.ledger().timestamp(), env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: env.ledger().timestamp(),
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+    if emit_subscription_expired_once(env, subscription_id, &mut sub) {
         return Err(Error::SubscriptionExpired);
     }
 

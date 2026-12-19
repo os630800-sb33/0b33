@@ -372,20 +372,7 @@ pub fn charge_one(
 
     // Expiration guard
     if sub.is_expired(now, env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: now,
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::SUBSCRIPTION_EXPIRED_EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+        emit_subscription_expired_once(env, subscription_id, &mut sub, now)?;
         return Err(charge_fail(
             env,
             subscription_id,
@@ -1092,6 +1079,32 @@ pub fn charge_one(
     }
 }
 
+/// Transitions an expired subscription to `Expired` and emits the
+/// `SubscriptionExpired` event exactly once (the first time the expired
+/// subscription is touched). Subsequent calls are no-ops.
+fn emit_subscription_expired_once(
+    env: &Env,
+    subscription_id: u32,
+    sub: &mut crate::types::Subscription,
+    now: u64,
+) -> Result<(), Error> {
+    if sub.status != SubscriptionStatus::Expired {
+        transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
+        write_subscription(env, subscription_id, sub);
+        env.events().publish(
+            (Symbol::new(env, "subscription_expired"), subscription_id),
+            crate::types::SubscriptionExpiredEvent {
+                subscription_id,
+                timestamp: now,
+                batch_nonce: crate::admin::current_batch_nonce(env),
+                schema_version: crate::types::SUBSCRIPTION_EXPIRED_EVENT_SCHEMA_VERSION,
+                contract_id: env.current_contract_address(),
+            },
+        );
+    }
+    Ok(())
+}
+
 /// Debit a metered `usage_amount` from a subscription's prepaid balance.
 ///
 /// `emergency_stop_active` is cached to avoid redundant storage reads. Callers should
@@ -1185,20 +1198,7 @@ pub fn charge_usage_one(
 
     // Expiration guard
     if sub.is_expired(now, env.ledger().sequence()) {
-        if sub.status != SubscriptionStatus::Expired {
-            transition_to(&mut sub.status, SubscriptionStatus::Expired)?;
-            write_subscription(env, subscription_id, &sub);
-            env.events().publish(
-                (Symbol::new(env, "subscription_expired"), subscription_id),
-                crate::types::SubscriptionExpiredEvent {
-                    subscription_id,
-                    timestamp: now,
-                    batch_nonce: crate::admin::current_batch_nonce(env),
-                    schema_version: crate::types::SUBSCRIPTION_EXPIRED_EVENT_SCHEMA_VERSION,
-                    contract_id: env.current_contract_address(),
-                },
-            );
-        }
+        emit_subscription_expired_once(env, subscription_id, &mut sub, now)?;
         return Err(charge_fail(
             env,
             subscription_id,
