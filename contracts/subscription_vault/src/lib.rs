@@ -3804,6 +3804,44 @@ impl SubscriptionVault {
         idempotency::get_ttl_secs(&env)
     }
 
+    /// Set the maximum number of consecutive failed charges after which a
+    /// subscription is auto-cancelled. Admin only. (#770)
+    ///
+    /// A value of `0` disables auto-cancellation (subscriptions may remain in
+    /// `InsufficientBalance` indefinitely).
+    pub fn set_max_consecutive_failures(
+        env: Env,
+        admin: Address,
+        max_failures: u32,
+    ) -> Result<(), Error> {
+        require_admin_auth(&env, &admin)?;
+        admin::do_set_max_consecutive_failures(&env, admin, max_failures)
+    }
+
+    /// Get the configured maximum number of consecutive failed charges before
+    /// auto-cancellation. Returns `0` when auto-cancellation is disabled. (#770)
+    pub fn get_max_consecutive_failures(env: Env) -> u32 {
+        admin::get_max_consecutive_failures(&env)
+    }
+
+    /// Set the global `kyc_required` flag. Admin only. (#772)
+    pub fn set_kyc_required(env: Env, admin: Address, required: bool) -> Result<(), Error> {
+        require_admin_auth(&env, &admin)?;
+        admin::do_set_kyc_required(&env, admin, required)
+    }
+
+    /// Get the global `kyc_required` flag. (#772)
+    pub fn get_kyc_required(env: Env) -> bool {
+        admin::get_kyc_required(&env)
+    }
+
+    /// One-time migration entrypoint that initialises the `kyc_required` global
+    /// flag on existing deployments. Admin only. (#772)
+    pub fn init_kyc_required(env: Env, admin: Address, required: bool) -> Result<(), Error> {
+        require_admin_auth(&env, &admin)?;
+        admin::do_init_kyc_required(&env, admin, required)
+    }
+
     /// Set billing retention. Admin only.
     pub fn set_billing_retention(env: Env, admin: Address, keep_recent: u32) -> Result<(), Error> {
         require_admin_auth(&env, &admin)?;

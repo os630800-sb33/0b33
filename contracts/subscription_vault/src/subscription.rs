@@ -208,6 +208,19 @@ pub(crate) fn try_get_subscription(env: &Env, subscription_id: u32) -> Result<Su
     Ok(sub)
 }
 
+/// Normalizes a subscription record read from storage so that fields added
+/// after the initial schema (such as `consecutive_failed_charges`) are always
+/// in a consistent state, even for records written before the migration.
+///
+/// Pre-migration records decode with the field defaulting to `0`; this helper
+/// makes that guarantee explicit at every read boundary.
+pub(crate) fn normalize_subscription(mut sub: Subscription) -> Subscription {
+    if sub.consecutive_failed_charges < 0 {
+        sub.consecutive_failed_charges = 0;
+    }
+    sub
+}
+
 /// Convenience wrapper over [`try_get_subscription`] for scan/list callers that
 /// skip missing or undecodable subscription records.
 pub(crate) fn read_subscription(env: &Env, subscription_id: u32) -> Option<Subscription> {
@@ -1248,7 +1261,10 @@ fn apply_cancellation(
 
     // EFFECTS (CEI pattern): zero the prepaid balance and persist state before
     // any external interaction so a re-entrant call sees a zeroed balance.
+    // Cancellation (manual or auto) is terminal, so the consecutive-failure
+    // counter is reset to keep the persisted record consistent.
     sub.prepaid_balance = 0;
+    sub.consecutive_failed_charges = 0;
     write_subscription(env, subscription_id, &sub);
 
     // EFFECTS: instead of refunding immediately, hold the refund in a
@@ -1879,6 +1895,14 @@ pub fn do_resume_subscription(
     if previous_status == SubscriptionStatus::Paused {
         finish_pause_window(env, subscription_id, env.ledger().timestamp())?;
     }
+    // Recovering from `InsufficientBalance` (or `GracePeriod`) via an explicit
+    // resume clears the consecutive-failure counter so the auto-cancel
+    // threshold starts fresh.
+    if previous_status == SubscriptionStatus::InsufficientBalance
+        || previous_status == SubscriptionStatus::GracePeriod
+    {
+        sub.consecutive_failed_charges = 0;
+    }
     write_subscription(env, subscription_id, &sub);
     // Only re-increment when resuming from `Paused`: that's the only source
     // state this contract ever decremented the counter for. Resuming from
@@ -1945,6 +1969,7 @@ pub(crate) fn resume_after_blocklist_removal(
     let previous_status = sub.status;
     transition_to(&mut sub.status, SubscriptionStatus::Active)?;
     finish_pause_window(env, subscription_id, env.ledger().timestamp())?;
+    sub.consecutive_failed_charges = 0;
     write_subscription(env, subscription_id, &sub);
     increment_subscriber_active_count(env, &sub.subscriber);
 
@@ -3919,6 +3944,10 @@ pub fn do_migrate_subscription_to_plan(
     sub.interval_seconds = new_plan.interval_seconds;
     sub.usage_enabled = new_plan.usage_enabled;
 
+    // Migration to a new plan version resets the consecutive-failure counter
+    // so the auto-cancel threshold is evaluated against the new terms.
+    sub.consecutive_failed_charges = 0;
+
     write_subscription(env, subscription_id, &sub);
     env.storage()
         .instance()
@@ -4291,6 +4320,8 @@ pub fn do_accept_transfer(
         increment_subscriber_active_count(env, &to);
     }
     sub.subscriber = to.clone();
+    // A transfer to a new subscriber starts with a clean failure history.
+    sub.consecutive_failed_charges = 0;
     write_subscription(env, subscription_id, &sub);
 
     env.events().publish(

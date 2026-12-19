@@ -1722,4 +1722,72 @@ mod cancel_proposal_authorisation {
             "cancelling an already-cancelled proposal must return InvalidInput"
         );
     }
+
+    // ── Contract version assertion on proposal execution (issue #773) ─────────
+
+    #[test]
+    fn execute_proposal_rejects_proposal_from_old_contract_version() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, _admin, proposer, _other) = setup(&env);
+
+        env.ledger().set_timestamp(1_000_000);
+        let eta = 1_000_000 + 3 * 24 * 60 * 60;
+        let target = Address::generate(&env);
+        let proposal_id = client.submit_proposal(
+            &ProposalKind::EmergencyStop,
+            &target,
+            &None::<Address>,
+            &1u32,
+            &6_700u32,
+            &eta,
+        );
+        client.vote_proposal(&proposal_id, &true, &0u64);
+
+        // Simulate a contract upgrade by bumping the stored schema version so
+        // the proposal's recorded version no longer matches the contract.
+        let current_version = client.version();
+        env.as_contract(&client.address, || {
+            env.storage()
+                .instance()
+                .set(&crate::types::DataKey::SchemaVersion, &(current_version + 1));
+        });
+
+        env.ledger().set_timestamp(eta);
+        let result = client.try_execute_proposal(&proposal_id);
+        assert_eq!(
+            result,
+            Err(Ok(Error::ProposalVersionMismatch)),
+            "proposal submitted against an old contract version must be rejected"
+        );
+
+        // State must not be mutated: the proposal is still pending and the
+        // emergency stop was not activated.
+        assert!(!client.get_emergency_stop_status());
+        let proposal = client.get_proposal(&proposal_id);
+        assert!(!proposal.executed);
+    }
+
+    #[test]
+    fn execute_proposal_succeeds_at_current_contract_version() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, _admin, proposer, _other) = setup(&env);
+
+        env.ledger().set_timestamp(1_000_000);
+        let eta = 1_000_000 + 3 * 24 * 60 * 60;
+        let target = Address::generate(&env);
+        let proposal_id = client.submit_proposal(
+            &ProposalKind::EmergencyStop,
+            &target,
+            &None::<Address>,
+            &1u32,
+            &6_700u32,
+            &eta,
+        );
+        client.vote_proposal(&proposal_id, &true, &0u64);
+
+        env.ledger().set_timestamp(eta);
+        assert_eq!(client.try_execute_proposal(&proposal_id), Ok(Ok(())));
+    }
 }

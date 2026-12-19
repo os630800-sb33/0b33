@@ -405,3 +405,180 @@ fn test_batch_charge_mixed_status_partial_failure() {
         "batch_charge must not move vault tokens (internal accounting only)"
     );
 }
+
+// =============================================================================
+// 4. Consecutive failed charges → auto-cancel threshold (issue #770)
+// =============================================================================
+
+/// Invariant: the admin setter/getter validates and persists the auto-cancel
+/// threshold.
+#[test]
+fn test_set_and_get_auto_cancel_threshold() {
+    let (_env, client, _token, admin) = setup();
+
+    // Default threshold is 0 (disabled).
+    assert_eq!(
+        client.get_auto_cancel_threshold(),
+        0,
+        "auto-cancel threshold must default to 0 (disabled)"
+    );
+
+    client.set_auto_cancel_threshold(&admin, &3u32);
+    assert_eq!(
+        client.get_auto_cancel_threshold(),
+        3,
+        "auto-cancel threshold must persist the configured value"
+    );
+
+    // Setting it back to 0 disables the feature again.
+    client.set_auto_cancel_threshold(&admin, &0u32);
+    assert_eq!(
+        client.get_auto_cancel_threshold(),
+        0,
+        "auto-cancel threshold must be resettable to 0"
+    );
+}
+
+/// Invariant: a failed charge due to insufficient balance increments the
+/// consecutive-failure counter without mutating prepaid_balance.
+#[test]
+fn test_consecutive_failures_increment_on_insufficient_balance() {
+    let (env, client, token, admin) = setup();
+    let (id, _subscriber, _merchant) = create_sub(&env, &client, &token);
+
+    client.set_auto_cancel_threshold(&admin, &3u32);
+
+    let before = client.get_subscription(&id);
+    assert_eq!(
+        before.consecutive_failures, 0,
+        "new subscription must start with zero consecutive failures"
+    );
+
+    // Charge with zero prepaid balance → InsufficientBalance failure.
+    let result = client.try_charge_subscription(&id);
+    assert_eq!(
+        result,
+        Err(Ok(Error::InsufficientBalance)),
+        "charge must fail with InsufficientBalance"
+    );
+
+    let after = client.get_subscription(&id);
+    assert_eq!(
+        after.consecutive_failures, 1,
+        "consecutive_failures must increment on InsufficientBalance"
+    );
+    assert_eq!(
+        after.prepaid_balance, before.prepaid_balance,
+        "prepaid_balance must not change on failed charge"
+    );
+    assert_eq!(
+        after.status, before.status,
+        "subscription must remain active below the threshold"
+    );
+}
+
+/// Invariant: a successful charge resets the consecutive-failure counter to 0.
+#[test]
+fn test_consecutive_failures_reset_on_successful_charge() {
+    let (env, client, token, admin) = setup();
+    let (id, subscriber, _merchant) = create_sub(&env, &client, &token);
+    let sac = soroban_sdk::token::StellarAssetClient::new(&env, &token);
+
+    client.set_auto_cancel_threshold(&admin, &3u32);
+
+    // Two failed charges first.
+    for _ in 0..2 {
+        let result = client.try_charge_subscription(&id);
+        assert_eq!(result, Err(Ok(Error::InsufficientBalance)));
+    }
+    assert_eq!(client.get_subscription(&id).consecutive_failures, 2);
+
+    // Fund the subscription and charge successfully.
+    sac.mint(&subscriber, &PREPAID);
+    client.deposit_funds(&id, &PREPAID, &None::<soroban_sdk::BytesN<32>>);
+    client.charge_subscription(&id);
+
+    let after = client.get_subscription(&id);
+    assert_eq!(
+        after.consecutive_failures, 0,
+        "successful charge must reset consecutive_failures to 0"
+    );
+    assert_eq!(
+        after.status,
+        crate::SubscriptionStatus::Active,
+        "subscription must remain active after a successful charge"
+    );
+}
+
+/// Invariant: reaching the configured threshold auto-cancels the subscription
+/// and emits the cancellation event.
+#[test]
+fn test_auto_cancel_when_threshold_reached() {
+    let (env, client, token, admin) = setup();
+    let (id, _subscriber, _merchant) = create_sub(&env, &client, &token);
+
+    client.set_auto_cancel_threshold(&admin, &3u32);
+
+    // First two failures: still active.
+    for expected in 1..=2u32 {
+        let result = client.try_charge_subscription(&id);
+        assert_eq!(result, Err(Ok(Error::InsufficientBalance)));
+        let sub = client.get_subscription(&id);
+        assert_eq!(sub.consecutive_failures, expected);
+        assert_eq!(
+            sub.status,
+            crate::SubscriptionStatus::Active,
+            "subscription must stay active below the threshold"
+        );
+    }
+
+    // Third failure reaches the threshold → auto-cancel.
+    let result = client.try_charge_subscription(&id);
+    assert_eq!(result, Err(Ok(Error::InsufficientBalance)));
+
+    let sub = client.get_subscription(&id);
+    assert_eq!(
+        sub.status,
+        crate::SubscriptionStatus::Cancelled,
+        "subscription must be auto-cancelled at the threshold"
+    );
+
+    // The cancellation event must have been emitted.
+    let events = env.events().all();
+    let cancelled_emitted = events.iter().any(|(contract, topics, _data)| {
+        contract == client.address
+            && topics
+                .get(0)
+                .map(|t| {
+                    t == soroban_sdk::Symbol::new(&env, "subscription_cancelled").into()
+                })
+                .unwrap_or(false)
+    });
+    assert!(
+        cancelled_emitted,
+        "auto-cancel must emit a cancellation event"
+    );
+}
+
+/// Invariant: when the threshold is 0 (disabled), repeated InsufficientBalance
+/// failures never auto-cancel the subscription.
+#[test]
+fn test_no_auto_cancel_when_threshold_disabled() {
+    let (env, client, token, admin) = setup();
+    let (id, _subscriber, _merchant) = create_sub(&env, &client, &token);
+
+    // Explicitly disable auto-cancel.
+    client.set_auto_cancel_threshold(&admin, &0u32);
+
+    for _ in 0..5 {
+        let result = client.try_charge_subscription(&id);
+        assert_eq!(result, Err(Ok(Error::InsufficientBalance)));
+    }
+
+    let sub = client.get_subscription(&id);
+    assert_eq!(
+        sub.status,
+        crate::SubscriptionStatus::Active,
+        "subscription must not be auto-cancelled when threshold is 0"
+    );
+}

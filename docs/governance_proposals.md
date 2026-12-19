@@ -40,6 +40,7 @@ SUBMITTED → [VOTING PERIOD] → [ETA CHECK] → EXECUTED/CANCELLED
 
 3. **Execute** (`execute_proposal`):
    - Validates ETA has passed
+   - Verifies the proposal's recorded contract version matches the current contract version (rejects stale proposals with `ProposalVersionMismatch` after an upgrade)
    - Recalculates quorum considering current (not historical) guardian weights
    - Enforces an execution floor of `MIN_QUORUM_BPS = 6700` (67%): the effective quorum is `max(quorum_bps, MIN_QUORUM_BPS)`. Proposals submitted with `quorum_bps < MIN_QUORUM_BPS` therefore use the 67% floor at execution.
    - Requires yes votes to meet the effective quorum
@@ -71,9 +72,12 @@ pub struct Proposal {
     pub votes: Map<Address, bool>,            // Guardian votes
     pub eta: u64,                             // Execution threshold
     pub submitted_at: u64,                    // Submission timestamp
+    pub contract_version: u32,                // Contract version at submission
     pub executed: bool,                       // Execution flag
 }
 ```
+
+Each proposal records the contract version (`contract_version()`) at submission time. After a contract upgrade, proposals submitted against an older version are rejected at execution with `ProposalVersionMismatch` and must be resubmitted against the current version.
 
 ## Entrypoints
 
@@ -120,8 +124,11 @@ Execute a proposal if quorum is met and ETA passed.
   - `proposal_id`: ID of proposal to execute
 - **Quorum enforcement:** Execution uses `max(proposal.quorum_bps, MIN_QUORUM_BPS)`, where `MIN_QUORUM_BPS` is 6700 (67%). A proposal submitted with `quorum_bps < 6700` therefore uses the 6700-bps floor when calculating required yes votes from current total guardian weight.
 
+- **Version check ordering:** The version assertion runs before the ETA and quorum checks. A proposal whose recorded `contract_version` differs from the current `version()` fails immediately with `ProposalVersionMismatch`, regardless of ETA or quorum status.
+
 - **Errors:**
   - `NotFound` if proposal doesn't exist
+  - `ProposalVersionMismatch` if the proposal was submitted against a different contract version (e.g., before an upgrade)
   - `InvalidInput` if not yet ETA or quorum not met
 
 #### `cancel_proposal(proposal_id, reason) → ()`
@@ -194,6 +201,12 @@ Get proposal details by ID.
    - Proposals cannot execute before ETA
    - Stale proposals can be cancelled by admin
    - ETA in past rejected at submission
+
+2a. **Contract Version Binding**
+   - Proposals record the contract version at submission
+   - `execute_proposal` asserts the recorded version matches the current `version()`
+   - Proposals submitted against an old version are rejected with `ProposalVersionMismatch` after an upgrade
+   - The version check runs before ETA and quorum validation
 
 3. **Atomicity**
    - Proposal marked `executed = true` before any external effects
@@ -328,6 +341,7 @@ The implementation includes 11 core test cases covering:
 ✅ Invalid quorum and ETA validation
 ✅ Vote casting and updates
 ✅ Proposal execution without quorum
+✅ Stale-version proposal rejection (`ProposalVersionMismatch`)
 ✅ Execution idempotency
 ✅ Guardian removal invalidating votes
 ✅ Proposal cancellation

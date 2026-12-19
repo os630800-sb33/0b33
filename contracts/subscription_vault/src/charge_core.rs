@@ -846,6 +846,7 @@ pub fn charge_one(
             }
 
             // Reset consecutive failure counter on any successful charge.
+            sub.consecutive_failed_charges = 0;
             env.storage()
                 .instance()
                 .remove(&DataKey::ChargeFailureCounter(subscription_id));
@@ -1011,7 +1012,46 @@ pub fn charge_one(
                 sub.grace_start_timestamp = None;
             }
 
+            // Track consecutive failed charges on the subscription itself.
+            sub.consecutive_failed_charges = sub.consecutive_failed_charges.saturating_add(1);
+
+            // Auto-cancel once the configured maximum number of consecutive
+            // failed charges is reached. A threshold of 0 disables auto-cancel.
+            let max_consecutive_failures = if let Some(cfg) = admin_config {
+                cfg.max_consecutive_failures
+            } else {
+                crate::admin::get_max_consecutive_failures(env)
+            };
+            let auto_cancelled = max_consecutive_failures > 0
+                && sub.consecutive_failed_charges >= max_consecutive_failures
+                && sub.status != SubscriptionStatus::Cancelled;
+
+            if auto_cancelled {
+                transition_to(&mut sub.status, SubscriptionStatus::Cancelled)?;
+            }
+
             write_subscription(env, subscription_id, &sub);
+
+            if auto_cancelled {
+                env.events().publish(
+                    (
+                        soroban_sdk::Symbol::new(env, "subscription_cancelled"),
+                        subscription_id,
+                    ),
+                    SubscriptionCancelledEvent {
+                        subscription_id,
+                        subscriber: sub.subscriber.clone(),
+                        merchant: sub.merchant.clone(),
+                        token: sub.token.clone(),
+                        authorizer: sub.subscriber.clone(),
+                        refund_amount: 0,
+                        timestamp: now,
+                        batch_nonce: crate::admin::current_batch_nonce(env),
+                        schema_version: crate::types::SUBSCRIPTION_CANCELLED_EVENT_SCHEMA_VERSION,
+                        contract_id: env.current_contract_address(),
+                    },
+                );
+            }
 
             // Emit grace_period_entered event after state is written
             if grace_duration > 0 && previous_status != SubscriptionStatus::GracePeriod {
@@ -1085,6 +1125,16 @@ pub fn charge_one(
                         }
                     }
                 }
+            }
+
+            if auto_cancelled {
+                return Err(charge_fail(
+                    env,
+                    subscription_id,
+                    Error::SubscriptionCancelled,
+                    charge_amount,
+                    now,
+                ));
             }
 
             Ok(ChargeExecutionResult::InsufficientBalance)

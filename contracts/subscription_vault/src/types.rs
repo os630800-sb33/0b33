@@ -34,6 +34,8 @@ pub const LIFETIME_CAP_REACHED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const PROTOCOL_FEE_CHARGED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const FEE_CONVERTED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const SUBSCRIPTION_AUTO_PAUSED_EVENT_SCHEMA_VERSION: u32 = 4;
+pub const SUBSCRIPTION_AUTO_CANCELLED_EVENT_SCHEMA_VERSION: u32 = 4;
+pub const MAX_CONSECUTIVE_FAILURES_UPDATED_EVENT_SCHEMA_VERSION: u32 = 4;
 /// Schema version for [`SubscriptionPausedEvent`].
 ///
 /// Bumped to 4 when `initiator_role` was added (issue #346) to allow
@@ -85,6 +87,10 @@ pub const BATCH_RECOMMENDED_SIZE: u32 = 50;
 /// Default cap on concurrent active subscriptions per subscriber (#578).
 /// Admins can override this per-subscriber via `DataKey::SubscriberActiveCapOverride`.
 pub const DEFAULT_SUBSCRIBER_ACTIVE_CAP: u32 = 10;
+
+/// Default maximum number of consecutive failed charges before a subscription
+/// is auto-cancelled (#770). A configured value of `0` disables auto-cancel.
+pub const DEFAULT_MAX_CONSECUTIVE_FAILURES: u32 = 5;
 
 /// Maximum number of compliance-category tags a single merchant may carry
 /// (#564). Bounds the size of `DataKey::MerchantTags(merchant)` so a
@@ -264,6 +270,14 @@ pub enum DataKey {
     IdemKey(u32),
     /// Emergency stop flag — when true, critical operations are blocked. Discriminant 9.
     EmergencyStop,
+    /// Global maximum number of consecutive failed charges before auto-cancel
+    /// (#770). `0` disables auto-cancellation.
+    MaxConsecutiveFailures,
+    /// Global KYC requirement flag (#772). Added via storage migration.
+    KycRequired,
+    /// Storage migration marker recording that the `kyc_required` flag has been
+    /// initialised (#772).
+    KycRequiredMigrated,
     /// Merchant-wide pause flag. Discriminant 10.
     MerchantPaused(Address),
     /// Detailed billing statement for a subscription charge. Discriminant 11.
@@ -3416,6 +3430,23 @@ pub struct PendingTreasuryChange {
     pub effective_at: u64,
 }
 
+/// Governance proposal payload.
+///
+/// `contract_version` records the contract version the proposal was created
+/// against so that `execute_proposal` can reject proposals submitted before a
+/// contract upgrade (#773).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Proposal {
+    pub id: u32,
+    pub proposer: Address,
+    pub description: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub executed: bool,
+    pub contract_version: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct ProtocolFeeConfiguredEvent {
@@ -3489,6 +3520,33 @@ pub struct SubscriptionAutoPausedEvent {
     pub timestamp: u64,
     pub schema_version: u32,
     pub batch_nonce: Option<u64>,
+    pub contract_id: Address,
+}
+
+/// Emitted when a subscription is automatically cancelled after reaching the
+/// configured maximum number of consecutive failed charges (#770).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct SubscriptionAutoCancelledEvent {
+    pub subscription_id: u32,
+    pub consecutive_failures: u32,
+    pub threshold: u32,
+    pub timestamp: u64,
+    pub schema_version: u32,
+    pub batch_nonce: Option<u64>,
+    pub contract_id: Address,
+}
+
+/// Emitted when the admin updates the global consecutive-failure auto-cancel
+/// threshold (#770). A `threshold` of `0` disables auto-cancellation.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct MaxConsecutiveFailuresUpdatedEvent {
+    pub admin: Address,
+    pub old_threshold: u32,
+    pub new_threshold: u32,
+    pub timestamp: u64,
+    pub schema_version: u32,
     pub contract_id: Address,
 }
 

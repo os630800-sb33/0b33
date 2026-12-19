@@ -1330,6 +1330,61 @@ pub fn get_auto_pause_threshold(env: &Env) -> u32 {
         .unwrap_or(0u32)
 }
 
+// ── Auto-cancel threshold (#770) ──────────────────────────────────────────────
+
+/// Set the maximum number of consecutive failed charges after which a
+/// subscription is automatically cancelled. `0` disables auto-cancel.
+pub fn do_set_max_consecutive_failures(
+    env: &Env,
+    admin: Address,
+    threshold: u32,
+) -> Result<(), Error> {
+    require_admin_auth(env, &admin)?;
+    enforce_config_cooldown(env, "MaxConsecutiveFailures")?;
+    write_config(env, &DataKey::MaxConsecutiveFailures, &threshold);
+    env.events().publish(
+        (Symbol::new(env, "max_consecutive_failures_updated"),),
+        threshold,
+    );
+    Ok(())
+}
+
+/// Return the configured auto-cancel threshold. `0` means disabled.
+pub fn get_max_consecutive_failures(env: &Env) -> u32 {
+    read_config(env, &DataKey::MaxConsecutiveFailures).unwrap_or(0u32)
+}
+
+// ── Global KYC flag (#772) ────────────────────────────────────────────────────
+
+/// Return the global `kyc_required` flag, defaulting to `false` when the key
+/// has never been written (pre-migration deployments).
+pub fn get_kyc_required(env: &Env) -> bool {
+    read_config(env, &DataKey::KycRequired).unwrap_or(false)
+}
+
+/// Set the global `kyc_required` flag. Admin only.
+pub fn do_set_kyc_required(env: &Env, admin: Address, required: bool) -> Result<(), Error> {
+    require_admin_auth(env, &admin)?;
+    enforce_config_cooldown(env, "KycRequired")?;
+    write_config(env, &DataKey::KycRequired, &required);
+    env.events().publish(
+        (Symbol::new(env, "kyc_required_updated"),),
+        required,
+    );
+    Ok(())
+}
+
+/// One-time migration helper that initializes `kyc_required = false` only if
+/// the key is missing. Idempotent: calling it again is a no-op. Admin only.
+pub fn init_kyc_required(env: &Env, admin: Address) -> Result<bool, Error> {
+    require_admin_auth(env, &admin)?;
+    if has_config(env, &DataKey::KycRequired) {
+        return Ok(false);
+    }
+    write_config(env, &DataKey::KycRequired, &false);
+    Ok(true)
+}
+
 // ── Schema migration ──────────────────────────────────────────────────────────
 
 pub fn rewrite_subscriptions_for_ledger_expiration(env: &Env) -> u32 {
@@ -1426,6 +1481,7 @@ fn plan_schema_migration(
     let needs_config_migration = stored_version <= 2 && binary_version >= 3;
     let needs_ledger_expiration_rewrite = stored_version <= 3 && binary_version >= 4;
     let needs_sub_account_label_rewrite = stored_version <= 4 && binary_version >= 5;
+    let needs_kyc_flag_init = stored_version <= 5 && binary_version >= 6;
     let subscription_count = if dry_run
         && (needs_ledger_expiration_rewrite || needs_sub_account_label_rewrite)
     {
@@ -1452,6 +1508,7 @@ fn plan_schema_migration(
         } else {
             0
         },
+        kyc_flag_initialized: needs_kyc_flag_init && !has_config(env, &DataKey::KycRequired),
         dry_run,
         would_change: stored_version != binary_version,
     }
@@ -1671,6 +1728,12 @@ pub fn do_migrate(
         return Err(crate::types::Error::SchemaVersionMismatch);
     }
 
+    // Reject unknown target versions: only versions this binary knows how to
+    // migrate to are accepted.
+    if binary_version > crate::STORAGE_VERSION {
+        return Err(crate::types::Error::SchemaVersionMismatch);
+    }
+
     let mut summary = plan_schema_migration(env, stored_version, binary_version, dry_run);
 
     if dry_run {
@@ -1709,6 +1772,15 @@ pub fn do_migrate(
                 summary.subs_for_sub_account_label =
                     rewrite_subscriptions_for_sub_account_label(env);
                 current = 5;
+            }
+            // v5 → v6: initialize the global `kyc_required` flag to `false`
+            // only when the key is missing (idempotent).
+            (5, _) => {
+                if !has_config(env, &DataKey::KycRequired) {
+                    write_config(env, &DataKey::KycRequired, &false);
+                    summary.kyc_flag_initialized = true;
+                }
+                current = 6;
             }
             _ => {
                 current += 1;
@@ -1749,4 +1821,25 @@ pub fn do_migrate(
     );
 
     Ok(summary)
+}
+
+/// Versioned migration entrypoint: migrate from an explicit `from_version` to
+/// the current `STORAGE_VERSION`. Admin-gated, idempotent, and rejects
+/// unknown or downgrade versions.
+pub fn migrate_from_version(
+    env: &Env,
+    admin: Address,
+    from_version: u32,
+) -> Result<SchemaMigrationSummary, crate::types::Error> {
+    require_admin_auth(env, &admin)?;
+
+    let stored_version = get_schema_version(env);
+    if from_version != stored_version {
+        return Err(crate::types::Error::SchemaVersionMismatch);
+    }
+    if from_version > crate::STORAGE_VERSION {
+        return Err(crate::types::Error::SchemaVersionMismatch);
+    }
+
+    do_migrate(env, admin, crate::STORAGE_VERSION, false)
 }

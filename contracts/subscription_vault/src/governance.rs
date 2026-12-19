@@ -284,6 +284,7 @@ pub fn do_submit_proposal(
         submitted_at: now,
         executed: false,
         proposer: proposer.clone(),
+        contract_version: crate::version::get_version(env),
     };
 
     write_proposal(env, proposal_id, &proposal);
@@ -432,6 +433,15 @@ pub fn do_execute_proposal(env: &Env, proposal_id: u64) -> Result<(), Error> {
 
     if votes_for < required_votes {
         return Err(Error::InvalidInput);
+    }
+
+    // ── Contract version check ─────────────────────────────────────────────
+    //
+    // Reject proposals that were submitted against an older contract version.
+    // After a contract upgrade, pending proposals created before the upgrade
+    // must not be executed against the new code.
+    if proposal.contract_version != crate::version::get_version(env) {
+        return Err(Error::ProposalVersionMismatch);
     }
 
     // ── Guard against re-initialization via governance proposals ─────────
