@@ -50,6 +50,7 @@
 //! | `initiate_transfer` | [`crate::subscription::do_initiate_transfer`] |
 //! | `accept_transfer` | [`crate::subscription::do_accept_transfer`] |
 //! | `veto_transfer` | [`crate::subscription::do_veto_transfer`] |
+//! | `transfer_subscription` | [`crate::subscription::do_transfer_subscription`] |
 //! | `bulk_pause_subscriptions` | [`crate::subscription::do_bulk_pause_subscriptions`] |
 //! | `bulk_cancel_subscriptions` | [`crate::subscription::do_bulk_cancel_subscriptions`] |
 //! | `bulk_deposit_funds` | [`crate::subscription::do_bulk_deposit_funds`] |
@@ -110,11 +111,13 @@
 //! | `set_merchant_cap_default` | [`crate::subscription::do_set_merchant_cap_default`] |
 //! | `get_merchant_cap_default` | [`crate::subscription::get_merchant_cap_default`] |
 //! | `update_subscription_cap` | [`crate::subscription::do_update_subscription_cap`] |
+//! | `set_interval_spending_cap` | [`crate::subscription::do_set_interval_spending_cap`] |
 //!
 //! ## Queries
 //! | Entrypoint | Delegate |
 //! |---|---|
 //! | `get_subscription` | [`crate::queries::get_subscription`] |
+//! | `get_total_charged` | [`crate::queries::get_total_charged`] |
 //! | `estimate_topup_for_intervals` | [`crate::queries::estimate_topup_for_intervals`] |
 //! | `get_next_charge_info` | [`crate::queries::get_next_charge_info`] |
 //! | `get_subscriptions_by_subscriber` | [`crate::queries::get_subscriptions_by_subscriber`] |
@@ -161,8 +164,8 @@ pub use crate::nonce::get_nonce;
 pub use crate::queries::{
     estimate_topup_for_intervals, get_cap_info, get_next_charge_info, get_subscription,
     get_subscriptions_by_subscriber, get_subscriptions_by_token, get_token_subscription_count,
-    list_credit_limits, list_credit_limits_paginated, list_subscriptions_by_subscriber,
-    list_subscriptions_by_token,
+    get_total_charged, list_credit_limits, list_credit_limits_paginated,
+    list_subscriptions_by_subscriber, list_subscriptions_by_token,
     get_plan_max_active_subs,
 };
 pub use crate::subscription::{
@@ -175,11 +178,11 @@ pub use crate::subscription::{
     do_initiate_transfer, do_migrate_subscription_to_plan, do_partial_refund,
     do_pause_subscription, do_request_emergency_withdraw, do_resume_subscription,
     do_revoke_delegated_payer, do_schedule_cancel, do_set_auto_renew,
-    do_set_global_cap_default, do_set_merchant_cap_default, do_set_merchant_max_subs,
-    do_set_plan_max_active_subs, do_set_subscriber_active_cap, do_set_subscriber_credit_limit,
-    do_set_subscription_expiration_ledger, do_unschedule_cancel, do_update_plan_template,
-    do_update_subscription_cap, do_update_subscription_interval, do_veto_transfer,
-    do_withdraw_subscriber_funds,
+    do_set_global_cap_default, do_set_interval_spending_cap, do_set_merchant_cap_default,
+    do_set_merchant_max_subs, do_set_plan_max_active_subs, do_set_subscriber_active_cap,
+    do_set_subscriber_credit_limit, do_set_subscription_expiration_ledger, do_transfer_subscription,
+    do_unschedule_cancel, do_update_plan_template, do_update_subscription_cap,
+    do_update_subscription_interval, do_veto_transfer, do_withdraw_subscriber_funds,
     get_global_cap_default, get_merchant_cap_default, get_plan_template,
     get_split_payees, get_subscriber_active_cap, get_subscriber_active_count,
     get_subscriber_credit_limit, get_subscriber_exposure, write_split_payees,

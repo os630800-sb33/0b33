@@ -17,6 +17,7 @@ use subscription_vault::{
     GracePeriodEnteredEvent, SubscriptionResumedEvent, EmergencyStopEnabledEvent,
     EmergencyStopDisabledEvent, EmergencyStopEvent, AdminProposalCreatedEvent,
     ReferralAttributedEvent, BATCH_RECOMMENDED_SIZE,
+    SubscriptionTransferredEvent, SpendingCapUpdatedEvent,
 };
 
 #[test]
@@ -288,6 +289,195 @@ fn test_subscription_created_event_emitted() {
     assert_eq!(created.schema_version, BASE_EVENT_SCHEMA_VERSION);
 }
 
+#[test]
+fn test_funds_deposited_event_includes_prepaid_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let token_address = env
+        .register_stellar_asset_contract_v2(token_admin.clone())
+        .address();
+
+    let admin = Address::generate(&env);
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let contract_id = env.register(SubscriptionVault, ());
+    let client = SubscriptionVaultClient::new(&env, &contract_id);
+    client.init(&token_address, &7u32, &admin, &1_000_000i128, &3600u64);
+
+    let token_client = soroban_sdk::token::StellarAssetClient::new(&env, &token_address);
+    token_client.mint(&subscriber, &5_000_000i128);
+
+    let subscription_id = client.create_subscription(
+        &subscriber,
+        &merchant,
+        &1_000_000i128,
+        &3600u64,
+        &true,
+        &None,
+        &None::<u64>,
+        &None::<u32>,
+    );
+
+    client.deposit_funds(
+        &subscription_id,
+        &2_000_000i128,
+        &None::<soroban_sdk::BytesN<32>>,
+    );
+
+    let events = env.events().all();
+    let deposited_event = events
+        .iter()
+        .rev()
+        .find(|e| {
+            if let Ok(evt) = <FundsDepositedEvent as FromVal>::from_val(&env, &e.2) {
+                Some(evt).is_some()
+            } else {
+                false
+            }
+        })
+        .expect("FundsDepositedEvent must be emitted");
+
+    let deposited: FundsDepositedEvent = FromVal::from_val(&env, &deposited_event.2);
+    assert_eq!(deposited.contract_id, contract_id);
+    assert_eq!(deposited.schema_version, BASE_EVENT_SCHEMA_VERSION);
+    assert_eq!(deposited.amount, 2_000_000i128);
+    assert_eq!(
+        deposited.prepaid_balance, 2_000_000i128,
+        "FundsDepositedEvent must report the post-deposit prepaid_balance"
+    );
+
+    // A second deposit must report the cumulative balance.
+    client.deposit_funds(
+        &subscription_id,
+        &1_000_000i128,
+        &None::<soroban_sdk::BytesN<32>>,
+    );
+
+    let events = env.events().all();
+    let deposited_event = events
+        .iter()
+        .rev()
+        .find(|e| {
+            if let Ok(evt) = <FundsDepositedEvent as FromVal>::from_val(&env, &e.2) {
+                Some(evt).is_some()
+            } else {
+                false
+            }
+        })
+        .expect("second FundsDepositedEvent must be emitted");
+
+    let deposited: FundsDepositedEvent = FromVal::from_val(&env, &deposited_event.2);
+    assert_eq!(deposited.amount, 1_000_000i128);
+    assert_eq!(deposited.prepaid_balance, 3_000_000i128);
+}
+
+#[test]
+fn test_transfer_subscription_event_schema() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let token_address = env
+        .register_stellar_asset_contract_v2(token_admin.clone())
+        .address();
+
+    let admin = Address::generate(&env);
+    let subscriber = Address::generate(&env);
+    let new_subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let contract_id = env.register(SubscriptionVault, ());
+    let client = SubscriptionVaultClient::new(&env, &contract_id);
+    client.init(&token_address, &7u32, &admin, &1_000_000i128, &3600u64);
+
+    let subscription_id = client.create_subscription(
+        &subscriber,
+        &merchant,
+        &1_000_000i128,
+        &3600u64,
+        &true,
+        &None,
+        &None::<u64>,
+        &None::<u32>,
+    );
+
+    client.transfer_subscription(&subscription_id, &subscriber, &new_subscriber);
+
+    let events = env.events().all();
+    let transfer_event = events
+        .iter()
+        .rev()
+        .find(|e| {
+            if let Ok(evt) = <SubscriptionTransferredEvent as FromVal>::from_val(&env, &e.2) {
+                Some(evt).is_some()
+            } else {
+                false
+            }
+        })
+        .expect("SubscriptionTransferredEvent must be emitted");
+
+    let transferred: SubscriptionTransferredEvent = FromVal::from_val(&env, &transfer_event.2);
+    assert_eq!(transferred.contract_id, contract_id);
+    assert_eq!(transferred.schema_version, BASE_EVENT_SCHEMA_VERSION);
+    assert_eq!(transferred.subscription_id, subscription_id);
+    assert_eq!(transferred.old_subscriber, subscriber);
+    assert_eq!(transferred.new_subscriber, new_subscriber);
+}
+
+#[test]
+fn test_spending_cap_updated_event_schema() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let token_address = env
+        .register_stellar_asset_contract_v2(token_admin.clone())
+        .address();
+
+    let admin = Address::generate(&env);
+    let subscriber = Address::generate(&env);
+    let merchant = Address::generate(&env);
+
+    let contract_id = env.register(SubscriptionVault, ());
+    let client = SubscriptionVaultClient::new(&env, &contract_id);
+    client.init(&token_address, &7u32, &admin, &1_000_000i128, &3600u64);
+
+    let subscription_id = client.create_subscription(
+        &subscriber,
+        &merchant,
+        &1_000_000i128,
+        &3600u64,
+        &true,
+        &None,
+        &None::<u64>,
+        &None::<u32>,
+    );
+
+    client.set_spending_cap(&subscription_id, &subscriber, &Some(2_500_000i128));
+
+    let events = env.events().all();
+    let cap_event = events
+        .iter()
+        .rev()
+        .find(|e| {
+            if let Ok(evt) = <SpendingCapUpdatedEvent as FromVal>::from_val(&env, &e.2) {
+                Some(evt).is_some()
+            } else {
+                false
+            }
+        })
+        .expect("SpendingCapUpdatedEvent must be emitted");
+
+    let cap: SpendingCapUpdatedEvent = FromVal::from_val(&env, &cap_event.2);
+    assert_eq!(cap.contract_id, contract_id);
+    assert_eq!(cap.schema_version, BASE_EVENT_SCHEMA_VERSION);
+    assert_eq!(cap.subscription_id, subscription_id);
+    assert_eq!(cap.spending_cap, Some(2_500_000i128));
+}
+
 // ---------------------------------------------------------------------------
 // Exhaustive Event Schema Verification
 // ---------------------------------------------------------------------------
@@ -351,6 +541,8 @@ mod exhaustive_event_schema_checks {
             "ReferralAttributedEvent",
             "BlocklistAddedEvent",
             "BlocklistRemovedEvent",
+            "SubscriptionTransferredEvent",
+            "SpendingCapUpdatedEvent",
         ];
 
         // This list serves as documentation of which events exist.
@@ -539,5 +731,65 @@ mod exhaustive_event_schema_checks {
                 && SUBSCRIPTION_CHARGED_EVENT_SCHEMA_VERSION > 0,
             "Event schema versions must be defined and > 0"
         );
+    }
+
+    #[test]
+    fn test_funds_deposited_event_schema_version() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let token_admin = Address::generate(&env);
+        let token_address = env
+            .register_stellar_asset_contract_v2(token_admin.clone())
+            .address();
+
+        let admin = Address::generate(&env);
+        let subscriber = Address::generate(&env);
+        let merchant = Address::generate(&env);
+
+        let contract_id = env.register(SubscriptionVault, ());
+        let client = SubscriptionVaultClient::new(&env, &contract_id);
+        client.init(&token_address, &7u32, &admin, &1_000_000i128, &3600u64);
+
+        let token_client = soroban_sdk::token::StellarAssetClient::new(&env, &token_address);
+        token_client.mint(&subscriber, &1_000_000i128);
+
+        let subscription_id = client.create_subscription(
+            &subscriber,
+            &merchant,
+            &1_000_000i128,
+            &3600u64,
+            &true,
+            &None,
+            &None::<u64>,
+            &None::<u32>,
+        );
+        client.deposit_funds(
+            &subscription_id,
+            &1_000_000i128,
+            &None::<soroban_sdk::BytesN<32>>,
+        );
+
+        let events = env.events().all();
+        let event = events
+            .iter()
+            .rev()
+            .find(|e| {
+                if let Ok(evt) = <FundsDepositedEvent as FromVal>::from_val(&env, &e.2) {
+                    Some(evt).is_some()
+                } else {
+                    false
+                }
+            })
+            .expect("FundsDepositedEvent must be emitted");
+
+        let deposited: FundsDepositedEvent = FromVal::from_val(&env, &event.2);
+        assert_eq!(deposited.contract_id, contract_id);
+        assert_eq!(
+            deposited.schema_version, BASE_EVENT_SCHEMA_VERSION,
+            "FundsDepositedEvent must carry schema_version = {}",
+            BASE_EVENT_SCHEMA_VERSION
+        );
+        assert_eq!(deposited.prepaid_balance, 1_000_000i128);
     }
 }

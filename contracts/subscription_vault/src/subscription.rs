@@ -1683,6 +1683,157 @@ pub fn do_update_subscription_interval(
     Ok(())
 }
 
+/// Configure (or clear) a per-billing-cycle spending cap for a subscription.
+///
+/// When `Some(cap)`, the billing engine must not charge more than `cap` within
+/// a single billing interval. `None` removes the cap.
+///
+/// # Authorization
+/// Only the subscription's `subscriber` may set the cap.
+///
+/// # Validation
+/// - `cap` must be strictly positive when `Some`.
+/// - Subscription must not be in a terminal state.
+///
+/// # Events
+/// Emits [`IntervalSpendingCapSetEvent`].
+pub fn do_set_interval_spending_cap(
+    env: &Env,
+    subscription_id: u32,
+    subscriber: Address,
+    cap: Option<i128>,
+) -> Result<(), Error> {
+    subscriber.require_auth();
+
+    let mut sub = get_subscription(env, subscription_id)?;
+    if sub.subscriber != subscriber {
+        return Err(Error::Unauthorized);
+    }
+
+    if matches!(
+        sub.status,
+        SubscriptionStatus::Cancelled | SubscriptionStatus::Expired | SubscriptionStatus::Archived
+    ) {
+        return Err(Error::InvalidStatusTransition);
+    }
+
+    if let Some(c) = cap {
+        if c <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+    }
+
+    let previous = sub.interval_spending_cap;
+    sub.interval_spending_cap = cap;
+    write_subscription(env, subscription_id, &sub);
+
+    env.events().publish(
+        (Symbol::new(env, "interval_spending_cap_set"), subscription_id),
+        crate::types::IntervalSpendingCapSetEvent {
+            subscription_id,
+            subscriber,
+            previous_cap: previous,
+            cap,
+            timestamp: env.ledger().timestamp(),
+            schema_version: crate::types::EVENT_SCHEMA_VERSION,
+        },
+    );
+
+    Ok(())
+}
+
+/// Transfer subscription ownership directly to a new subscriber with mutual auth.
+///
+/// Both the current `subscriber` and the `new_subscriber` must authorize the
+/// call. The subscription's subscriber-indexed lookups and active-subscription
+/// counts are updated atomically.
+///
+/// # Authorization
+/// Mutual: `subscriber.require_auth()` and `new_subscriber.require_auth()`.
+///
+/// # Validation
+/// - `sub.subscriber` must equal `subscriber`.
+/// - `new_subscriber` must be a valid transfer target (not the same address,
+///   not blocklisted).
+/// - Terminal states (`Cancelled` / `Expired` / `Archived`) are rejected.
+///
+/// # Events
+/// Emits [`SubscriptionTransferredEvent`].
+pub fn do_transfer_subscription(
+    env: &Env,
+    subscription_id: u32,
+    subscriber: Address,
+    new_subscriber: Address,
+) -> Result<(), Error> {
+    subscriber.require_auth();
+    new_subscriber.require_auth();
+
+    let mut sub = get_subscription(env, subscription_id)?;
+    if sub.subscriber != subscriber {
+        return Err(Error::Unauthorized);
+    }
+
+    validate_transfer_target(env, &subscriber, &new_subscriber)?;
+
+    if matches!(
+        sub.status,
+        SubscriptionStatus::Cancelled | SubscriptionStatus::Expired | SubscriptionStatus::Archived
+    ) {
+        return Err(Error::InvalidStatusTransition);
+    }
+
+    let counts_toward_active_cap = matches!(
+        sub.status,
+        SubscriptionStatus::Active
+            | SubscriptionStatus::GracePeriod
+            | SubscriptionStatus::InsufficientBalance
+    );
+
+    // Remove from old subscriber's index
+    let old_subscriber_key = DataKey::SubscriberSubs(sub.subscriber.clone());
+    if let Some(mut ids) = env.storage().instance().get::<_, Vec<u32>>(&old_subscriber_key) {
+        if let Some(idx) = ids.iter().position(|x| x == subscription_id) {
+            let idx_u32 = idx.try_into().map_err(|_| Error::Overflow)?;
+            ids.remove(idx_u32);
+            env.storage().instance().set(&old_subscriber_key, &ids);
+        }
+    }
+
+    // Add to new subscriber's index
+    let new_subscriber_key = DataKey::SubscriberSubs(new_subscriber.clone());
+    let mut new_ids: Vec<u32> = env
+        .storage()
+        .instance()
+        .get(&new_subscriber_key)
+        .unwrap_or(Vec::new(env));
+    if !new_ids.iter().any(|x| x == subscription_id) {
+        new_ids.push_back(subscription_id);
+    }
+    env.storage().instance().set(&new_subscriber_key, &new_ids);
+
+    if counts_toward_active_cap {
+        decrement_subscriber_active_count(env, &sub.subscriber);
+        increment_subscriber_active_count(env, &new_subscriber);
+    }
+
+    let from = sub.subscriber.clone();
+    sub.subscriber = new_subscriber.clone();
+    write_subscription(env, subscription_id, &sub);
+
+    env.events().publish(
+        (Symbol::new(env, "subscription_transferred"), subscription_id),
+        crate::types::SubscriptionTransferredEvent {
+            subscription_id,
+            from,
+            to: new_subscriber,
+            timestamp: env.ledger().timestamp(),
+            schema_version: crate::types::EVENT_SCHEMA_VERSION,
+        },
+    );
+
+    Ok(())
+}
+
 /// Pause a subscription (no charges until resumed).
 ///
 /// # Authorization
@@ -4179,9 +4330,7 @@ pub fn do_initiate_transfer(
         return Err(Error::InvalidInput);
     }
 
-    if from == to {
-        return Err(Error::InvalidTransferTarget);
-    }
+    validate_transfer_target(env, &from, &to)?;
 
     let intent = crate::types::TransferIntent {
         subscription_id,
@@ -4204,6 +4353,21 @@ pub fn do_initiate_transfer(
         },
     );
 
+    Ok(())
+}
+
+/// Validates that `new_subscriber` is a legal transfer target for `current`.
+///
+/// Rejects self-transfers and blocklisted targets.
+fn validate_transfer_target(
+    env: &Env,
+    current: &Address,
+    new_subscriber: &Address,
+) -> Result<(), Error> {
+    if current == new_subscriber {
+        return Err(Error::InvalidTransferTarget);
+    }
+    crate::blocklist::require_not_blocklisted(env, new_subscriber)?;
     Ok(())
 }
 

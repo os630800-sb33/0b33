@@ -24,6 +24,8 @@
 //! | `get_next_charge_info` | Projected next-charge timestamp and status | ✅ Yes | None |
 //! | `compute_next_charge_info` | Pure computation on a Subscription value | ✅ Yes | None |
 //! | `get_cap_info` | Lifetime cap / charged totals | ✅ Yes | None |
+//! | `get_total_charged` | Total amount charged to date for a subscription | ✅ Yes | None |
+//! | `get_interval_spending_cap` | Configured per-interval spending cap (if any) | ✅ Yes | None |
 //! | `get_plan_max_active_subs` | Per-plan active-subscription limit | ✅ Yes | None |
 //! | `get_merchant_max_subs` | Per-merchant active-subscription limit | ✅ Yes | None |
 //! | `get_subscriptions_by_subscriber` | Slice of subscription records | ✅ Yes | None |
@@ -557,6 +559,32 @@ pub fn get_cap_info(env: &Env, subscription_id: u32) -> Result<CapInfo, Error> {
         remaining_cap,
         cap_reached,
     })
+}
+
+/// Returns the total amount charged to date for a subscription.
+///
+/// Accumulated from all successful charge events. Returns `0` for a
+/// subscription that has never been charged. Returns [`Error::NotFound`] if the
+/// subscription does not exist.
+///
+/// Unauthenticated and emergency-stop-safe: read-only view over public state.
+pub fn get_total_charged(env: &Env, subscription_id: u32) -> Result<i128, Error> {
+    let sub = get_subscription(env, subscription_id)?;
+    Ok(sub.total_charged)
+}
+
+/// Returns the subscriber-configured maximum chargeable amount per billing
+/// interval, or `None` if no per-interval spending cap is configured.
+///
+/// Returns [`Error::NotFound`] if the subscription does not exist.
+///
+/// Unauthenticated and emergency-stop-safe: read-only view over public state.
+pub fn get_interval_spending_cap(
+    env: &Env,
+    subscription_id: u32,
+) -> Result<Option<i128>, Error> {
+    let sub = get_subscription(env, subscription_id)?;
+    Ok(sub.interval_spending_cap)
 }
 
 /// Returns the configured max-active-subscriptions limit for a plan template.

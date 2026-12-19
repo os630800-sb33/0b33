@@ -50,7 +50,7 @@
 
 use crate::oracle_adapter::{dispatch_price, PRICE_SCALE};
 use crate::queries::get_subscription;
-use crate::safe_math::{safe_add, safe_mul, safe_sub, safe_sub_balance};
+use crate::safe_math::{safe_add, safe_add_balance, safe_mul, safe_sub, safe_sub_balance};
 use crate::state_machine::transition_to;
 use crate::statements::append_statement;
 use crate::subscription::{next_charge_time, write_subscription};
@@ -694,6 +694,23 @@ pub fn charge_one(
         }
     }
 
+    // -- Per-interval spending cap pre-check ----------------------------------
+    // Tracks the amount already charged within the current billing interval.
+    // The accumulator resets whenever the billing interval window advances.
+    if let Some(interval_cap) = sub.interval_spending_cap {
+        let interval_charged = current_interval_charged(env, subscription_id, &sub, now);
+        let projected = safe_add(interval_charged, charge_amount)?;
+        if projected > interval_cap {
+            return Err(charge_fail(
+                env,
+                subscription_id,
+                Error::IntervalSpendingCapExceeded,
+                charge_amount,
+                now,
+            ));
+        }
+    }
+
     let storage = env.storage().instance();
 
     match safe_sub_balance(sub.prepaid_balance, charge_amount) {
@@ -835,6 +852,21 @@ pub fn charge_one(
                 .remove(&DataKey::PausedDuration(subscription_id));
 
             sub.lifetime_charged = safe_add(sub.lifetime_charged, charge_amount)?;
+            sub.total_charged = safe_add_balance(sub.total_charged, charge_amount)?;
+
+            // Record the amount charged in the current billing interval for the
+            // per-interval spending cap.
+            if sub.interval_spending_cap.is_some() {
+                let interval_charged = current_interval_charged(env, subscription_id, &sub, now);
+                let updated = safe_add(interval_charged, charge_amount)?;
+                env.storage().instance().set(
+                    &DataKey::IntervalCharged(subscription_id),
+                    &updated,
+                );
+                env.storage()
+                    .instance()
+                    .set(&DataKey::IntervalChargedWindow(subscription_id), &now);
+            }
 
             // Recover from grace period or insufficient balance on successful charge.
             // Clear the grace clock so the next charge window uses fresh timestamps.
@@ -1466,6 +1498,21 @@ pub fn charge_usage_one(
         env.storage().instance().set(&state_key, &state);
     }
 
+    // -- Per-interval spending cap pre-check ----------------------------------
+    if let Some(interval_cap) = sub.interval_spending_cap {
+        let interval_charged = current_interval_charged(env, subscription_id, &sub, now);
+        let projected = safe_add(interval_charged, usage_amount)?;
+        if projected > interval_cap {
+            return Err(charge_fail(
+                env,
+                subscription_id,
+                Error::IntervalSpendingCapExceeded,
+                usage_amount,
+                now,
+            ));
+        }
+    }
+
     // -- Lifetime cap pre-check -----------------------------------------------
     // Over-cap attempts are blocked and cancel the subscription without debiting funds.
     let pending_lifetime = safe_add(sub.lifetime_charged, usage_amount)?;
@@ -1575,6 +1622,22 @@ pub fn charge_usage_one(
             };
 
             sub.lifetime_charged = pending_lifetime;
+            sub.total_charged = safe_add_balance(sub.total_charged, usage_amount)?;
+
+            // Record the amount charged in the current billing interval for the
+            // per-interval spending cap.
+            if sub.interval_spending_cap.is_some() {
+                let interval_charged = current_interval_charged(env, subscription_id, &sub, now);
+                let updated = safe_add(interval_charged, usage_amount)?;
+                env.storage().instance().set(
+                    &DataKey::IntervalCharged(subscription_id),
+                    &updated,
+                );
+                env.storage()
+                    .instance()
+                    .set(&DataKey::IntervalChargedWindow(subscription_id), &now);
+            }
+
             let cap_reached = sub
                 .lifetime_cap
                 .map(|cap| crate::subscription::lifetime_cap_reached(cap, sub.lifetime_charged))
@@ -1872,6 +1935,39 @@ pub fn calculate_prorated_first_charge(
         .checked_add(fractional)
         .ok_or(Error::Overflow)?;
     Ok(prorated.min(amount))
+}
+
+/// Returns the amount already charged within the current billing interval for
+/// `subscription_id`, resetting the accumulator when the interval window has
+/// advanced past the stored window start.
+fn current_interval_charged(
+    env: &Env,
+    subscription_id: u32,
+    sub: &crate::types::Subscription,
+    now: u64,
+) -> i128 {
+    let window_key = DataKey::IntervalChargedWindow(subscription_id);
+    let charged_key = DataKey::IntervalCharged(subscription_id);
+
+    let stored_window: Option<u64> = env.storage().instance().get(&window_key);
+    let stored_charged: i128 = env.storage().instance().get(&charged_key).unwrap_or(0);
+
+    let interval_end = sub
+        .last_payment_timestamp
+        .checked_add(sub.interval_seconds)
+        .unwrap_or(u64::MAX);
+
+    match stored_window {
+        Some(window_start) if now < interval_end && window_start >= sub.last_payment_timestamp => {
+            stored_charged
+        }
+        _ => {
+            // New billing interval (or no tracking yet): reset accumulator.
+            env.storage().instance().set(&charged_key, &0i128);
+            env.storage().instance().set(&window_key, &now);
+            0
+        }
+    }
 }
 
 pub(crate) fn calculate_fee_for_active_seconds(

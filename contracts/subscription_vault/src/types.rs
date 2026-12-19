@@ -2671,6 +2671,13 @@ pub struct SubscriberCapReachedEvent {
 /// Short topic for [`FundsDepositedEvent`].
 pub const TOPIC_DEPOSITED: Symbol = symbol_short!("deposited");
 
+/// Schema version for [`FundsDepositedEvent`].
+///
+/// Bumped to 5 when `prepaid_balance` was added (issue #769) so subscribers
+/// can confirm the post-deposit prepaid balance directly from the receipt
+/// without a follow-up query.
+pub const FUNDS_DEPOSITED_EVENT_SCHEMA_VERSION: u32 = 5;
+
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct FundsDepositedEvent {
@@ -2679,6 +2686,41 @@ pub struct FundsDepositedEvent {
     pub token: Address,
     pub amount: i128,
     pub new_balance: i128,
+    /// Updated prepaid balance after the deposit (issue #769).
+    pub prepaid_balance: i128,
+    pub timestamp: u64,
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
+/// Schema version for [`SubscriptionTransferredEvent`].
+pub const SUBSCRIPTION_TRANSFERRED_EVENT_SCHEMA_VERSION: u32 = 1;
+
+/// Event emitted when a subscriber transfers subscription ownership to a new
+/// subscriber address (issue #766).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct SubscriptionTransferredEvent {
+    pub subscription_id: u32,
+    pub old_subscriber: Address,
+    pub new_subscriber: Address,
+    pub timestamp: u64,
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
+/// Schema version for [`SpendingCapUpdatedEvent`].
+pub const SPENDING_CAP_UPDATED_EVENT_SCHEMA_VERSION: u32 = 1;
+
+/// Event emitted when a subscriber sets or clears the per-billing-interval
+/// spending cap for a subscription (issue #768).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct SpendingCapUpdatedEvent {
+    pub subscription_id: u32,
+    pub subscriber: Address,
+    /// New per-interval cap, or `None` when the cap has been cleared.
+    pub interval_spending_cap: Option<i128>,
     pub timestamp: u64,
     pub schema_version: u32,
     pub contract_id: Address,

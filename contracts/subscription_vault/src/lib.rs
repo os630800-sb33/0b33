@@ -93,6 +93,7 @@ pub use types::{
     ProposalCancelledEvent,
     ProposalExecutedEvent, ProposalKind, ProposalSubmittedEvent, ProposalVotedEvent,
     ProtocolFeeConfiguredEvent, EVENT_SCHEMA_VERSION, CANCELLATION_ESCROW_WINDOW_SECS,
+    FundsDepositedEvent, SubscriptionTransferredEvent, IntervalSpendingCapSetEvent,
 };
 
 // ── Stub modules for features not yet extracted to separate files ─────────────
@@ -2715,6 +2716,37 @@ impl SubscriptionVault {
     pub fn accept_transfer(env: Env, subscription_id: u32, to: Address) -> Result<(), Error> {
         let _guard = crate::reentrancy::ReentrancyGuard::lock(&env, "accept_transfer")?;
         subscription::do_accept_transfer(&env, subscription_id, to)
+    }
+
+    /// Transfer subscription ownership directly to a new subscriber.
+    ///
+    /// Both the current `subscriber` and the `new_subscriber` must authorize
+    /// the call (mutual auth).
+    pub fn transfer_subscription(
+        env: Env,
+        subscription_id: u32,
+        subscriber: Address,
+        new_subscriber: Address,
+    ) -> Result<(), Error> {
+        let _guard = crate::reentrancy::ReentrancyGuard::lock(&env, "transfer_subscription")?;
+        subscription::do_transfer_subscription(&env, subscription_id, subscriber, new_subscriber)
+    }
+
+    /// Set (or clear, with `cap = None`) a maximum chargeable amount per
+    /// billing interval for a subscription. Subscriber only.
+    pub fn set_interval_spending_cap(
+        env: Env,
+        subscription_id: u32,
+        subscriber: Address,
+        cap: Option<i128>,
+    ) -> Result<(), Error> {
+        subscription::do_set_interval_spending_cap(&env, subscription_id, subscriber, cap)
+    }
+
+    /// Return the total amount charged to date for a subscription, accumulated
+    /// from all successful charge events.
+    pub fn get_total_charged(env: Env, subscription_id: u32) -> i128 {
+        queries::get_total_charged(&env, subscription_id)
     }
 
     /// Veto a pending transfer as the merchant.

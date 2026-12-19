@@ -197,3 +197,40 @@ pub fn reject_contract_self(env: &Env, addr: &Address) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Reject a non-positive per-interval spending cap.
+///
+/// A spending cap is a safety guardrail limiting the maximum amount that can
+/// be charged to a subscriber within a single billing interval. A cap of zero
+/// or a negative value would either block all charges or be meaningless, so
+/// both are rejected here.
+///
+/// # Errors
+//
+/// Returns [`Error::InvalidAmount`] when `cap <= 0`.
+pub fn validate_spending_cap(cap: i128) -> Result<(), Error> {
+    if cap <= 0 {
+        return Err(Error::InvalidAmount);
+    }
+    Ok(())
+}
+
+/// Validate the target of a subscription ownership transfer.
+///
+/// Rejects:
+/// - Self-transfers, where `new_subscriber == current_subscriber`.
+/// - Transfers to the contract's own address (via [`reject_contract_self`]).
+///
+/// This helper performs **no** auth checks; callers must still require auth
+/// from both the current and new subscriber.
+pub fn validate_transfer_target(
+    env: &Env,
+    current_subscriber: &Address,
+    new_subscriber: &Address,
+) -> Result<(), Error> {
+    if new_subscriber == current_subscriber {
+        return Err(Error::InvalidInput);
+    }
+    reject_contract_self(env, new_subscriber)?;
+    Ok(())
+}
