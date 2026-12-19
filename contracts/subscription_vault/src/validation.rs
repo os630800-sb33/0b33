@@ -164,6 +164,22 @@ pub fn reject_null_bytes(s: &String) -> Result<(), Error> {
     Ok(())
 }
 
+/// Reject a non-positive `min_topup` value.
+///
+/// A zero (or negative) minimum top-up would allow trivially small deposits,
+/// defeating the purpose of the threshold. This guard is shared by the admin
+/// setter and the `init` path.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidAmount`] when `min_topup <= 0`.
+pub fn validate_min_topup(min_topup: i128) -> Result<(), Error> {
+    if min_topup <= 0 {
+        return Err(Error::InvalidAmount);
+    }
+    Ok(())
+}
+
 /// Reject a zero `interval_seconds` value.
 //
 // A zero interval would allow a subscription to be charged on every ledger

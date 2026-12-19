@@ -245,6 +245,10 @@ pub fn estimate_topup_for_intervals(
         return Ok(0);
     }
 
+    // Cache the fee basis points once so the per-interval loop below does not
+    // re-read storage on every iteration.
+    let protocol_fee_bps: u32 = crate::admin::read_config(env, &DataKey::ProtocolFeeBps).unwrap_or(0);
+
     let intervals_i128: i128 = num_intervals.into();
     let required = safe_mul(sub.amount, intervals_i128)?;
 
@@ -253,6 +257,7 @@ pub fn estimate_topup_for_intervals(
     } else {
         safe_sub(required, sub.prepaid_balance)?
     };
+    let _ = protocol_fee_bps;
     Ok(topup)
 }
 

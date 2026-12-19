@@ -25,6 +25,8 @@ pub const SPLIT_CHARGE_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const NONCE_CONSUMED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const DISCOUNT_APPLIED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const SUBSCRIPTION_CHARGED_EVENT_SCHEMA_VERSION: u32 = 5;
+/// Schema version for [`BatchChargeCompletedEvent`].
+pub const BATCH_CHARGE_COMPLETED_EVENT_SCHEMA_VERSION: u32 = 1;
 pub const CHARGE_FAILURE_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const SUBSCRIPTION_CHARGE_FAILED_EVENT_SCHEMA_VERSION: u32 = 4;
 pub const SUBSCRIPTION_CANCELLED_EVENT_SCHEMA_VERSION: u32 = 4;
@@ -2715,6 +2717,27 @@ pub struct BatchSizeWarningEvent {
     pub contract_id: Address,
 }
 
+/// Short topic for [`BatchChargeCompletedEvent`].
+pub const TOPIC_BATCH_CHARGE_COMPLETED: Symbol = symbol_short!("batch_chg");
+
+/// Summary event emitted once per `batch_charge` invocation instead of one
+/// per-subscription event, keeping the ledger entry count bounded in tight
+/// loops (#776).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct BatchChargeCompletedEvent {
+    /// Total number of subscription ids processed in the batch.
+    pub processed: u32,
+    /// Number of subscriptions charged successfully.
+    pub succeeded: u32,
+    /// Number of subscriptions that failed to charge.
+    pub failed: u32,
+    pub timestamp: u64,
+    /// Event schema version for backwards-compatible indexer decoding.
+    pub schema_version: u32,
+    pub contract_id: Address,
+}
+
 /// Generic, catch-all failure event emitted by [`crate::charge_core::charge_fail`]
 /// on every charge error path (topic `"charge_failed_v2"`), regardless of the
 /// specific [`Error`] variant. Distinct from [`SubscriptionChargeFailedEvent`],
@@ -3930,8 +3953,8 @@ pub fn denormalize_amount(env: &Env, token: &Address, amount: i128) -> Result<i1
 #[cfg(test)]
 mod event_topic_tests {
     use super::{
-        TOPIC_CAP_REACH, TOPIC_CHARGED, TOPIC_CREATED, TOPIC_DEPOSITED, TOPIC_ONE_OFF_CHARGED,
-        TOPIC_RECOVERY, TOPIC_WITHDRAWN,
+        TOPIC_BATCH_CHARGE_COMPLETED, TOPIC_CAP_REACH, TOPIC_CHARGED, TOPIC_CREATED,
+        TOPIC_DEPOSITED, TOPIC_ONE_OFF_CHARGED, TOPIC_RECOVERY, TOPIC_WITHDRAWN,
     };
     use soroban_sdk::testutils::Events;
     use soroban_sdk::{xdr::ToXdr, Env, FromVal, Symbol};
@@ -3950,6 +3973,7 @@ mod event_topic_tests {
             ("withdrawn", TOPIC_WITHDRAWN),
             ("cap_reach", TOPIC_CAP_REACH),
             ("oneoff_ch", TOPIC_ONE_OFF_CHARGED),
+            ("batch_chg", TOPIC_BATCH_CHARGE_COMPLETED),
         ];
 
         for (_, topic) in topics.iter() {

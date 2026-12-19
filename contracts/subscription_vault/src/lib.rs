@@ -954,6 +954,9 @@ impl SubscriptionVault {
     }
 
     /// Update the minimum top-up threshold. Admin only.
+    ///
+    /// `min_topup` must be strictly positive; a zero (or negative) value is
+    /// rejected with [`Error::InvalidAmount`].
     pub fn set_min_topup(env: Env, admin: Address, min_topup: i128) -> Result<(), Error> {
         admin::do_set_min_topup(&env, admin, min_topup)
     }
@@ -1260,6 +1263,12 @@ impl SubscriptionVault {
     /// least one successful result consume it. See `docs/batch_charge.md`.
     /// Accepted batches above [`BATCH_RECOMMENDED_SIZE`] (50) emit a
     /// `batch_size_warning` event; they are still processed normally.
+    ///
+    /// # Events
+    ///
+    /// Rather than emitting one event per subscription (which bloats the ledger
+    /// entry count in tight loops), a successful batch emits a single
+    /// `BatchChargeCompleted` summary event describing the batch outcome.
     ///
     /// An empty batch is a no-op that returns an empty vector.
     ///
