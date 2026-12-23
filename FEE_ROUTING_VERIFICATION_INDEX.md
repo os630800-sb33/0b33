@@ -9,7 +9,7 @@
 ## 📋 Verification Artifacts
 
 ### 1. Quick Reference
-- **File**: `FEE_ROUTING_VERIFICATION_SUMMARY.md`
+- **File**: `docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md`
 - **Purpose**: Executive summary with key findings, quick answers, and next steps
 - **Length**: 220 lines
 - **Audience**: Decision makers, project managers
@@ -179,7 +179,7 @@
 ## 📖 How to Use These Documents
 
 ### For a Quick Overview
-1. Start with `FEE_ROUTING_VERIFICATION_SUMMARY.md` (5–10 min read)
+1. Start with `docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md` (5–10 min read)
 2. Review the quick answers and key findings table
 3. Check next steps and verification status
 
@@ -228,7 +228,7 @@
 
 ### Short-term Actions (This Sprint)
 1. Add `test_sub_account_fee_propagation.rs` to CI/CD pipeline
-2. Link `FEE_ROUTING_VERIFICATION_SUMMARY.md` from main README
+2. Link `docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md` from main README
 3. Update developer onboarding docs to explain flat sub-account structure
 
 ### Medium-term Actions (This Quarter)
@@ -265,7 +265,7 @@ All verification artifacts are located in the repository root:
 
 ```
 0b33/
-├── FEE_ROUTING_VERIFICATION_SUMMARY.md        [START HERE]
+├── docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md [START HERE]
 ├── FEE_ROUTING_VERIFICATION_INDEX.md          [This file]
 ├── NESTED_SUB_ACCOUNTS_ANALYSIS.md            [Technical deep dive]
 ├── SUB_ACCOUNT_FEE_VERIFICATION_REPORT.md     [Audit & compliance]

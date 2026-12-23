@@ -139,7 +139,7 @@
   - Grouped logically with related tests
 
 - [x] **Implementation document**
-  - Full summary created in `MERCHANT_BALANCE_CEILING_IMPLEMENTATION.md`
+  - Full summary created in `docs/summaries/MERCHANT_BALANCE_CEILING_IMPLEMENTATION.md`
   - Problem statement, solution, rationale
   - Testing strategy and deployment considerations
 

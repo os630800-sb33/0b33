@@ -45,7 +45,7 @@ For a one-page visual summary with:
 
 ### For Integrators
 
-**[CANCEL_PROPOSAL_SUMMARY.md](CANCEL_PROPOSAL_SUMMARY.md)** (Executive Summary)
+**[CANCEL_PROPOSAL_SUMMARY.md](docs/summaries/CANCEL_PROPOSAL_SUMMARY.md)** (Executive Summary)
 - High-level overview
 - Functionality and authorization model
 - Real-world usage examples
@@ -333,7 +333,7 @@ client.cancel_proposal(&proposal_id, &reason)?;
 |----------|---------|----------|-----------|
 | `CANCEL_PROPOSAL_QUICK_REFERENCE.txt` | One-page visual | Everyone | 5 min |
 | `CANCEL_PROPOSAL_INDEX.md` | Navigation guide | Developers | 10 min |
-| `CANCEL_PROPOSAL_SUMMARY.md` | Executive summary | Integrators | 15 min |
+| `docs/summaries/CANCEL_PROPOSAL_SUMMARY.md` | Executive summary | Integrators | 15 min |
 | `CANCEL_PROPOSAL_CODE_WALKTHROUGH.md` | Deep dive | Developers | 20 min |
 | `CANCEL_PROPOSAL_FINAL_REPORT.txt` | Verification | Reviewers | 25 min |
 | `CANCEL_PROPOSAL_INTEGRATION_VERIFIED.txt` | Checklist | QA | 15 min |
@@ -393,7 +393,7 @@ For questions about specific aspects, refer to the appropriate document:
 
 - **Quick overview?** → `CANCEL_PROPOSAL_QUICK_REFERENCE.txt`
 - **Implementation details?** → `CANCEL_PROPOSAL_CODE_WALKTHROUGH.md`
-- **Integration?** → `CANCEL_PROPOSAL_SUMMARY.md`
+- **Integration?** → `docs/summaries/CANCEL_PROPOSAL_SUMMARY.md`
 - **Verification?** → `CANCEL_PROPOSAL_FINAL_REPORT.txt`
 - **Navigation?** → `CANCEL_PROPOSAL_INDEX.md`
 

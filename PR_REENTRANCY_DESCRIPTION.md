@@ -103,7 +103,7 @@ Each guard:
 
 #### Implementation Summary
 
-- **REENTRANCY_IMPLEMENTATION.md**: Complete summary of all changes made
+- **docs/summaries/REENTRANCY_IMPLEMENTATION.md**: Complete summary of all changes made
 
 ### No Changes Required
 
@@ -262,7 +262,7 @@ If the contract evolves to support:
 
 - `docs/reentrancy.md`: User-facing reentrancy documentation
 - `docs/reentrancy_hardening.md`: Technical audit and implementation strategy
-- `REENTRANCY_IMPLEMENTATION.md`: Complete change summary
+- `docs/summaries/REENTRANCY_IMPLEMENTATION.md`: Complete change summary
 
 ## Closing
 

@@ -8,7 +8,7 @@
 
 ## Documentation Files
 
-### 1. **CANCEL_PROPOSAL_SUMMARY.md** (START HERE)
+### 1. **docs/summaries/CANCEL_PROPOSAL_SUMMARY.md** (START HERE)
    - High-level overview of the feature
    - Implementation status
    - Functionality and authorization model

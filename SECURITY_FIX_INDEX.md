@@ -3,10 +3,10 @@
 ## Quick Navigation
 
 ### For Executives
-→ **[EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md)** - High-level overview and recommendation
+→ **[EXECUTIVE_SUMMARY.md](docs/summaries/EXECUTIVE_SUMMARY.md)** - High-level overview and recommendation
 
 ### For Developers
-→ **[IMPLEMENTATION_DETAILS.md](IMPLEMENTATION_DETAILS.md)** - Complete technical implementation guide
+→ **[IMPLEMENTATION_DETAILS.md](docs/summaries/IMPLEMENTATION_DETAILS.md)** - Complete technical implementation guide
 
 ### For Code Reviewers
 → **[SECURITY_FIX_VERIFICATION.md](SECURITY_FIX_VERIFICATION.md)** - Verification checklist and test coverage
@@ -15,7 +15,7 @@
 → **[PR_DESCRIPTION.md](PR_DESCRIPTION.md)** - GitHub PR description and summary
 
 ### For Project Management
-→ **[WORK_COMPLETED.md](WORK_COMPLETED.md)** - Deliverables and completion status
+→ **[WORK_COMPLETED.md](docs/summaries/WORK_COMPLETED.md)** - Deliverables and completion status
 
 ### For Change Log
 → **[CHANGES_SUMMARY.txt](CHANGES_SUMMARY.txt)** - Detailed changes summary
@@ -24,7 +24,7 @@
 
 ## Document Descriptions
 
-### EXECUTIVE_SUMMARY.md
+### docs/summaries/EXECUTIVE_SUMMARY.md
 - **Audience**: Project managers, decision makers, security leads
 - **Length**: ~100 lines
 - **Contains**:
@@ -56,7 +56,7 @@
   - Edge case analysis
   - Deployment readiness
 
-### IMPLEMENTATION_DETAILS.md
+### docs/summaries/IMPLEMENTATION_DETAILS.md
 - **Audience**: Developers, technical leads
 - **Length**: ~500 lines
 - **Contains**:
@@ -82,7 +82,7 @@
   - Impact analysis
   - Deployment notes
 
-### WORK_COMPLETED.md
+### docs/summaries/WORK_COMPLETED.md
 - **Audience**: Project managers, team leads
 - **Length**: ~300 lines
 - **Contains**:
@@ -275,9 +275,9 @@ The implementation is focused and minimal:
 ## Additional Resources
 
 ### For Understanding the Vulnerability
-1. Start with [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) for overview
+1. Start with [EXECUTIVE_SUMMARY.md](docs/summaries/EXECUTIVE_SUMMARY.md) for overview
 2. Read [MULTISIG_PROPOSAL_INVALIDATION_FIX.md](MULTISIG_PROPOSAL_INVALIDATION_FIX.md) for details
-3. Review attack scenarios in [IMPLEMENTATION_DETAILS.md](IMPLEMENTATION_DETAILS.md)
+3. Review attack scenarios in [IMPLEMENTATION_DETAILS.md](docs/summaries/IMPLEMENTATION_DETAILS.md)
 
 ### For Code Review
 1. Check [SECURITY_FIX_VERIFICATION.md](SECURITY_FIX_VERIFICATION.md)
@@ -285,8 +285,8 @@ The implementation is focused and minimal:
 3. Review changes in src/governance.rs (lines 46-151)
 
 ### For Deployment
-1. Read [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) recommendation
-2. Follow deployment steps in [IMPLEMENTATION_DETAILS.md](IMPLEMENTATION_DETAILS.md)
+1. Read [EXECUTIVE_SUMMARY.md](docs/summaries/EXECUTIVE_SUMMARY.md) recommendation
+2. Follow deployment steps in [IMPLEMENTATION_DETAILS.md](docs/summaries/IMPLEMENTATION_DETAILS.md)
 3. Monitor using guardian set version counter
 
 ---
@@ -320,9 +320,9 @@ contracts/subscription_vault/src/test_governance.rs  +171 lines
 ## Contact & Support
 
 For questions about:
-- **Architecture**: See IMPLEMENTATION_DETAILS.md
+- **Architecture**: See docs/summaries/IMPLEMENTATION_DETAILS.md
 - **Testing**: See SECURITY_FIX_VERIFICATION.md
-- **Deployment**: See EXECUTIVE_SUMMARY.md
+- **Deployment**: See docs/summaries/EXECUTIVE_SUMMARY.md
 - **Changes**: See CHANGES_SUMMARY.txt
 
 ---

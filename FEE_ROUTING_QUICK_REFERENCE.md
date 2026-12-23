@@ -20,7 +20,7 @@ A: Use flat labels (`sales_na`, `sales_emea`) or separate merchants. See workaro
 
 | Task | Read This | Minutes |
 |------|-----------|---------|
-| Get quick overview | `FEE_ROUTING_VERIFICATION_SUMMARY.md` | 5 |
+| Get quick overview | `docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md` | 5 |
 | Understand architecture | `NESTED_SUB_ACCOUNTS_ANALYSIS.md` | 25 |
 | Audit compliance | `SUB_ACCOUNT_FEE_VERIFICATION_REPORT.md` | 40 |
 | See test implementation | `test_sub_account_fee_propagation.rs` | 30 |
@@ -102,7 +102,7 @@ Net:        0.000000 USDC (0 raw units)
 ```
 0b33/
 ├── FEE_ROUTING_QUICK_REFERENCE.md (← you are here)
-├── FEE_ROUTING_VERIFICATION_SUMMARY.md
+├── docs/summaries/FEE_ROUTING_VERIFICATION_SUMMARY.md
 ├── FEE_ROUTING_VERIFICATION_INDEX.md
 ├── NESTED_SUB_ACCOUNTS_ANALYSIS.md
 ├── SUB_ACCOUNT_FEE_VERIFICATION_REPORT.md

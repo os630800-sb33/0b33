@@ -4,14 +4,14 @@
 
 ### For Quick Understanding
 Start here if you want to understand what was done:
-1. Read: **FEE_ROUTING_DUST_TEST_SUMMARY.md** (5 min read)
+1. Read: **docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md** (5 min read)
    - Problem statement
    - Key findings
    - Conclusion
 
 ### For Implementation Details
 Read these to understand how tests work:
-1. **FEE_ROUTING_DUST_CHANGES_SUMMARY.md** (5 min read)
+1. **docs/summaries/FEE_ROUTING_DUST_CHANGES_SUMMARY.md** (5 min read)
    - What files changed
    - Test structure
    - How to review
@@ -39,8 +39,8 @@ Read these for detailed verification:
 
 | Document | Purpose | Audience | Read Time |
 |----------|---------|----------|-----------|
-| **FEE_ROUTING_DUST_TEST_SUMMARY.md** | Executive summary | PMs, Tech Leads | 5 min |
-| **FEE_ROUTING_DUST_CHANGES_SUMMARY.md** | Implementation manifest | Developers, Reviewers | 5 min |
+| **docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md** | Executive summary | PMs, Tech Leads | 5 min |
+| **docs/summaries/FEE_ROUTING_DUST_CHANGES_SUMMARY.md** | Implementation manifest | Developers, Reviewers | 5 min |
 | **FEE_ROUTING_DUST_TEST_SCENARIOS.md** | Detailed verification guide | QA, Auditors, Developers | 15 min |
 | **FEE_ROUTING_DUST_VERIFICATION_REFERENCE.md** | Technical reference | Security Engineers | 10 min |
 | **FEE_ROUTING_DUST_VERIFICATION_INDEX.md** | This document | Everyone | 2 min |
@@ -53,10 +53,10 @@ Read these for detailed verification:
 - `contracts/subscription_vault/src/test_fee_routing_dust.rs` (65 → 428 lines, +4 tests)
 
 ### 4 Files Created (Documentation)
-- `FEE_ROUTING_DUST_TEST_SUMMARY.md`
+- `docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md`
 - `FEE_ROUTING_DUST_TEST_SCENARIOS.md`
 - `FEE_ROUTING_DUST_VERIFICATION_REFERENCE.md`
-- `FEE_ROUTING_DUST_CHANGES_SUMMARY.md`
+- `docs/summaries/FEE_ROUTING_DUST_CHANGES_SUMMARY.md`
 - `FEE_ROUTING_DUST_VERIFICATION_INDEX.md` (this file)
 
 ### 0 Files Changed in Source Code
@@ -148,7 +148,7 @@ All invariants verified by:
 
 ## Review Checklist
 
-- [ ] Read FEE_ROUTING_DUST_TEST_SUMMARY.md
+- [ ] Read docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md
 - [ ] Review 4 new test functions in test_fee_routing_dust.rs
 - [ ] Check FEE_ROUTING_DUST_TEST_SCENARIOS.md for arithmetic verification
 - [ ] Verify tests follow existing patterns (test_split_billing.rs)
@@ -179,10 +179,10 @@ All invariants verified by:
 ## Contact & Questions
 
 For questions about:
-- **What was tested:** See FEE_ROUTING_DUST_TEST_SUMMARY.md
+- **What was tested:** See docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md
 - **How tests work:** See FEE_ROUTING_DUST_TEST_SCENARIOS.md
 - **Implementation details:** See FEE_ROUTING_DUST_VERIFICATION_REFERENCE.md
-- **What changed:** See FEE_ROUTING_DUST_CHANGES_SUMMARY.md
+- **What changed:** See docs/summaries/FEE_ROUTING_DUST_CHANGES_SUMMARY.md
 
 ---
 
@@ -202,8 +202,8 @@ For questions about:
 
 | Document | Status | Version |
 |----------|--------|---------|
-| FEE_ROUTING_DUST_TEST_SUMMARY.md | ✓ Complete | 1.0 |
-| FEE_ROUTING_DUST_CHANGES_SUMMARY.md | ✓ Complete | 1.0 |
+| docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md | ✓ Complete | 1.0 |
+| docs/summaries/FEE_ROUTING_DUST_CHANGES_SUMMARY.md | ✓ Complete | 1.0 |
 | FEE_ROUTING_DUST_TEST_SCENARIOS.md | ✓ Complete | 1.0 |
 | FEE_ROUTING_DUST_VERIFICATION_REFERENCE.md | ✓ Complete | 1.0 |
 | FEE_ROUTING_DUST_VERIFICATION_INDEX.md | ✓ Complete | 1.0 |

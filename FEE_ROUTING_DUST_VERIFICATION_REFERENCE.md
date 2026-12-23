@@ -17,7 +17,7 @@ Verify where dust accrues in fee-routing arithmetic and add comprehensive tests 
      - `integration_no_dust_destroyed_multiple_charges_accumulation` (lines 256-340)
      - `integration_no_dust_destroyed_edge_case_minimum_fee_floor` (lines 343-427)
 
-2. **`FEE_ROUTING_DUST_TEST_SUMMARY.md`** (CREATED)
+2. **`docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md`** (CREATED)
    - Investigation findings and invariant summary
    - Key findings from code review
    - Test coverage overview
@@ -204,7 +204,7 @@ Any future changes to fee routing must pass these tests.
 
 ## Related Documentation
 
-- `FEE_ROUTING_DUST_TEST_SUMMARY.md` — Overview and investigation findings
+- `docs/summaries/FEE_ROUTING_DUST_TEST_SUMMARY.md` — Overview and investigation findings
 - `FEE_ROUTING_DUST_TEST_SCENARIOS.md` — Detailed scenario guide with arithmetic breakdowns
 - Source code: `contracts/subscription_vault/src/charge_core.rs` (fee logic)
 - CI configuration: `.github/workflows/ci.yml`
